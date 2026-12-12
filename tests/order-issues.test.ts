@@ -69,6 +69,17 @@ test('issue creation follows the delivered tracking source used by the dashboard
   assert.equal(orderIssueEligibility(order, 'unknown').allowed, false);
 });
 
+test('completed orders stay eligible for issues on both tracking sources', () => {
+  assert.equal(orderIssueEligibility({ ...order, deliveryStatus: 'Completed' }, 'internal').allowed, true);
+  assert.equal(
+    orderIssueEligibility({ ...order, deliveryStatus: 'Assigned', oliveryStatus: 'completed' }, 'external').allowed,
+    true,
+  );
+  const blocked = orderIssueEligibility({ ...order, deliveryStatus: 'Out for Delivery' }, 'internal');
+  assert.equal(blocked.allowed, false);
+  assert.match(blocked.reason ?? '', /مكتمل/);
+});
+
 test('issue Zod schemas and server resolve permission match the dashboard', () => {
   assert.equal(orderIssueSchema.safeParse({ note: 'مشكلة' }).success, true);
   assert.equal(orderIssueSchema.safeParse({ note: 'أ' }).success, false);

@@ -158,10 +158,11 @@ export function orderIssueEligibility(order: Order, mode: DeliveryMode) {
       allowed: false,
       reason: `${mode === 'external' ? 'حالة زحل' : 'حالة التوصيل'} غير متاحة. حدّث تفاصيل الطلب قبل تسجيل مشكلة.`,
     };
-  if (normalizeStatus(status) !== 'delivered')
+  // A completed order was delivered first, so it stays eligible (matches the dashboard rule).
+  if (!['delivered', 'completed'].includes(normalizeStatus(status)))
     return {
       allowed: false,
-      reason: `يتاح تسجيل المشكلة عندما تصبح ${mode === 'external' ? 'حالة زحل' : 'حالة التوصيل'} «تم التسليم».`,
+      reason: `يتاح تسجيل المشكلة عندما تكون ${mode === 'external' ? 'حالة زحل' : 'حالة التوصيل'} «تم التسليم» أو «مكتمل».`,
     };
   return { allowed: true, reason: null };
 }
