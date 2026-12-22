@@ -20,6 +20,7 @@ import Images from '@/theme/images';
 import type { useOrderWorkspace } from '@/hooks/shared/use-order-workspace';
 import type { ComponentType } from 'react';
 import type { OrderStatusSheetProps } from './OrderStatusSheet';
+import { NotificationBell } from '@/components/shared/NotificationBell';
 import { useSession } from '@/hooks/shared/use-session';
 import { useScreenProps } from '@/navigation/use-screen-props';
 import { useOrderStatusesQuery } from '@/api/shared/orders';
@@ -105,6 +106,7 @@ export function OrdersWorkspace({
                   {pageTitle}
                 </Text>
               </View>
+              <NotificationBell />
               <View style={s.brand} accessible accessibilityLabel="الوسيط الذكي">
                 <Image source={Images.brandLogo} style={s.logo} />
                 <Text style={s.brandName}>الوسيط الذكي</Text>

@@ -3,11 +3,9 @@
 export const backendFeatures = {
   passwordReset: false,
   favorites: false,
-  notificationHistory: false,
 };
 export const unavailableMessages = {
   passwordReset:
     'استعادة كلمة المرور غير متاحة حاليًا. تواصل مع الإدارة للمساعدة في استعادة حسابك.',
   favorites: 'المفضلة غير متاحة حاليًا.',
-  notificationHistory: 'سجل الإشعارات غير متاح حاليًا.',
 };

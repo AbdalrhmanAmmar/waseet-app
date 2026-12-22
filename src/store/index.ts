@@ -1,5 +1,6 @@
 import { baseApi } from '@/api/base-api';
 import { configureSession } from '@/api/client';
+import { unregisterDevice } from '@/services/notifications';
 import { storage } from '@/services/storage';
 import {
   combineReducers,
@@ -49,6 +50,17 @@ listener.startListening({
     } catch {
       store.dispatch(sessionError('تعذر حفظ الجلسة على الجهاز'));
     }
+  },
+});
+// Signing out stops pushes to this device for that account. The reducer has already cleared
+// the session, so the previous bearer token comes from the state before the action.
+listener.startListening({
+  actionCreator: logout,
+  effect: async (_action, api) => {
+    const previous = api.getOriginalState() as {
+      AuthSlice?: { userData?: { token?: string } | null };
+    };
+    await unregisterDevice(previous.AuthSlice?.userData?.token);
   },
 });
 listener.startListening({

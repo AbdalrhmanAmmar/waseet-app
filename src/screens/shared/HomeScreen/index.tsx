@@ -6,6 +6,7 @@ import ScreenContainer from '@/components/shared/ScreenContainer';
 import Text from '@/components/shared/CustomText';
 import { Button } from '@/components/shared/ui';
 import { BalanceCard } from '@/components/shared/home/BalanceCard';
+import { NotificationBell } from '@/components/shared/NotificationBell';
 import { OrderActivity } from '@/components/shared/home/OrderActivity';
 import { OrderCounters } from '@/components/shared/home/OrderCounters';
 import { RecentOrder } from '@/components/shared/home/RecentOrder';
@@ -108,6 +109,7 @@ export default function HomeScreen({ navigation }: ScreenProps) {
               نظرة على حسابك
             </Text>
           </View>
+          <NotificationBell />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="فتح حسابي"

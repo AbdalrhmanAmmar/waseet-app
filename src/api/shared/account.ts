@@ -15,10 +15,6 @@ export const accountApi = baseApi.injectEndpoints({
       queryFn: () => unavailable(unavailableMessages.favorites),
       invalidatesTags: ['Favorites'],
     }),
-    notifications: build.query<Record<string, any>[], Id>({
-      queryFn: () => unavailable(unavailableMessages.notificationHistory),
-      providesTags: ['Notifications'],
-    }),
   }),
 });
-export const { useFavoritesQuery, useToggleFavoriteMutation, useNotificationsQuery } = accountApi;
+export const { useFavoritesQuery, useToggleFavoriteMutation } = accountApi;

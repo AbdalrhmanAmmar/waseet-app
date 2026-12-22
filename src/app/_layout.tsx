@@ -3,13 +3,15 @@ import { toastConfig } from '@/components/shared/CustomToast';
 import { useSession } from '@/hooks/shared/use-session';
 import '@/locales';
 import { clearScreenData } from '@/navigation/use-screen-props';
-import { observeNotifications, registerPushToken } from '@/services/notifications';
+import { rolePaths } from '@/auth/roles';
+import { notificationOrderId } from '@/domain/notifications';
+import { observeNotifications, registerDevice } from '@/services/notifications';
 import { store } from '@/store';
 import { bootstrapSession, GetUserProfile } from '@/store/slices/auth';
 import NetInfo from '@react-native-community/netinfo';
 import { setupListeners } from '@reduxjs/toolkit/query';
 import { useFonts } from 'expo-font';
-import { router, Stack } from 'expo-router';
+import { router, Stack, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
@@ -60,8 +62,17 @@ function Navigation() {
     let active = true;
     let cleanup = () => {};
     observeNotifications(
-      () => {
-        if (active) router.push('/account/notifications');
+      (data) => {
+        if (!active) return;
+        // A push about an order opens that order; anything else opens the notification list.
+        const orderId = notificationOrderId(data);
+        const role = store.getState().AuthSlice.userData?.role;
+        if (orderId != null && role)
+          router.push({
+            pathname: `${rolePaths[role]}/order`,
+            params: { id: String(orderId) },
+          } as Href);
+        else router.push('/account/notifications');
       },
       () => store.dispatch(baseApi.util.invalidateTags(['Notifications', 'Orders'])),
     )
@@ -70,7 +81,8 @@ function Navigation() {
         else dispose();
       })
       .catch(() => {});
-    registerPushToken().catch(() => {
+    // Refused permission or a build without Firebase are expected; only a failed call is news.
+    registerDevice().catch(() => {
       Toast.show({ type: 'info', text1: 'تعذر تفعيل الإشعارات على الجهاز' });
     });
     return () => {
