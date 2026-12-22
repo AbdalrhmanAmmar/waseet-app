@@ -73,6 +73,9 @@ export const s = StyleSheet.create({
   statNumber: { fontSize: 27, lineHeight: 38, fontFamily: t.bold, color: p.deep },
   segmented: {
     flexDirection: 'row-reverse',
+    // Four choices must still fit a 320px phone; wrap rather than overflow.
+    flexWrap: 'wrap',
+    maxWidth: '100%',
     backgroundColor: '#F0F3F0',
     borderRadius: 12,
     padding: 3,
@@ -81,7 +84,7 @@ export const s = StyleSheet.create({
     minHeight: 40,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: 9,
     borderRadius: 10,
   },
   chart: {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import Text from '../CustomText';
@@ -29,7 +29,11 @@ export function OrderActivity({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const chartScroll = useRef<ScrollView>(null);
   const custom = period.kind === 'range';
+  const all = period.kind === 'all';
+  // For all orders the chart draws only the latest month.
+  const chartLabel = all ? 'آخر 30 يومًا' : periodLabel(period);
   // Bars need room: longer periods scroll horizontally.
   const wide = days > 10;
   const buckets = useMemo(() => (data ? dailyOrders(data, from, days) : []), [data, from, days]);
@@ -40,8 +44,20 @@ export function OrderActivity({
       <View style={[s.row, { flexWrap: 'wrap' }]}>
         <Text style={s.title}>حركة الطلبات</Text>
         <View style={s.segmented}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="كل الطلبات"
+            accessibilityState={{ selected: all }}
+            onPress={() => {
+              setSelected(null);
+              onPeriod({ kind: 'all' });
+            }}
+            style={[s.segment, all && { backgroundColor: p.primary }]}
+          >
+            <Text style={{ color: all ? '#fff' : p.muted, fontSize: 12 }}>الكل</Text>
+          </Pressable>
           {([7, 30] as const).map((value) => {
-            const active = !custom && value === days;
+            const active = period.kind === 'days' && value === period.days;
             return (
               <Pressable
                 key={value}
@@ -89,7 +105,9 @@ export function OrderActivity({
       ) : data?.length === 0 ? (
         <View style={s.empty}>
           <Icon name="chart-bar" size={36} color={p.primary} />
-          <Text style={s.title}>لا توجد طلبات في هذه الفترة</Text>
+          <Text style={s.title}>
+            {all ? 'لا توجد طلبات في آخر 30 يومًا' : 'لا توجد طلبات في هذه الفترة'}
+          </Text>
           <Text style={s.caption}>ابدأ طلبًا جديدًا لتتابع نشاطك هنا.</Text>
         </View>
       ) : data ? (
@@ -99,11 +117,16 @@ export function OrderActivity({
               {data.length} طلبًا
             </Text>
             <Text style={s.caption} testID="period-label">
-              {periodLabel(period)} · حسب تاريخ الإنشاء
+              {chartLabel} · حسب تاريخ الإنشاء
             </Text>
           </View>
           <ScrollView
+            ref={chartScroll}
             horizontal
+            // A long chart opens on its latest days, which is where the activity is.
+            onContentSizeChange={() => {
+              if (wide) chartScroll.current?.scrollToEnd({ animated: false });
+            }}
             showsHorizontalScrollIndicator={wide}
             contentContainerStyle={{ flexGrow: 1 }}
           >

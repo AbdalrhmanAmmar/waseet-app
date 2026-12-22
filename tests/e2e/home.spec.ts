@@ -42,18 +42,25 @@ async function setup(page: Page, role = 'Merchant') {
           : { json: { data: { ...user, dollarBalance: state.balance } } },
       );
     if (path === 'orders') {
-      const from = url.searchParams.get('FromDate');
+      const dated = url.searchParams.get('FromDate');
       const status = url.searchParams.get('Status');
-      if (from) {
+      // The summary loads 100 per page: with dates for a period, without them for all orders.
+      if (dated || url.searchParams.get('pageSize') === '100') {
         if (state.failActivity) return route.fulfill({ status: 503, json: { message: 'offline' } });
+        const weekAgo = new Date();
+        weekAgo.setHours(0, 0, 0, 0);
+        weekAgo.setDate(weekAgo.getDate() - 6);
+        const from = dated ?? weekAgo.toISOString();
         // Spread the orders over the requested period, whatever its length.
-        const span = Math.max(
-          1,
-          Math.round(
-            (new Date(url.searchParams.get('ToDate')!).getTime() - new Date(from).getTime()) /
-              86400000,
-          ),
-        );
+        const span = dated
+          ? Math.max(
+              1,
+              Math.round(
+                (new Date(url.searchParams.get('ToDate')!).getTime() - new Date(from).getTime()) /
+                  86400000,
+              ),
+            )
+          : 7;
         const records = Array.from({ length: state.empty ? 0 : 28 }, (_, i) => ({
           orderId: 1000 + i,
           customerName: 'عميل',
@@ -181,6 +188,13 @@ test('home charts load all pages, switch periods, show exact counts and open ord
   state.balance = 1250;
   await page.getByRole('button', { name: 'تحديث الرصيد' }).click();
   await expect(page.getByTestId('period-total')).toHaveText('28 طلبًا');
+  // The summary opens on every order of the account, like the dashboard; no dates are sent.
+  await expect(
+    page.getByTestId('order-counters').getByText('كل الفترات', { exact: true }),
+  ).toBeVisible();
+  expect(state.calls.some((path) => path.includes('pageSize=100'))).toBe(true);
+  expect(state.calls.some((path) => path.includes('FromDate'))).toBe(false);
+  await expect(page.getByTestId('period-label')).toContainText('آخر 30 يومًا');
   for (const [title, count] of [
     ['إجمالي الطلبات', 28],
     ['قيد المعالجة', 4],

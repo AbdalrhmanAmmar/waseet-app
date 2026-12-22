@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { AppState, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
@@ -15,24 +15,33 @@ import { useAppDispatch } from '@/hooks/shared/use-store';
 import { GetUserProfile } from '@/store/slices/auth';
 import { useHomeActivityQuery, homeApi } from '@/api/shared/home';
 import { useOrdersQuery, ordersApi } from '@/api/shared/orders';
-import { periodLabel, periodWindow, type HomePeriod } from '@/domain/home-orders';
+import { ordersWithin, periodLabel, periodWindow, type HomePeriod } from '@/domain/home-orders';
 import { palette as p } from '@/theme/tokens';
 import type { ScreenProps } from '@/navigation/use-screen-props';
 export default function HomeScreen({ navigation }: ScreenProps) {
   const router = useRouter();
   const { userData, role } = useSession();
   const dispatch = useAppDispatch();
-  const [period, setPeriod] = useState<HomePeriod>({ kind: 'days', days: 7 });
+  // Every order by default, so the summary matches what the dashboard shows for the account.
+  const [period, setPeriod] = useState<HomePeriod>({ kind: 'all' });
   // A rolling window moves with the clock; an explicit range stays where the user put it.
-  const [bounds, setBounds] = useState(() => periodWindow({ kind: 'days', days: 7 }));
+  const [bounds, setBounds] = useState(() => periodWindow({ kind: 'all' }));
   const days = bounds.days;
   const [refreshing, setRefreshing] = useState(false);
   const userId = String(userData?.userId ?? '');
-  const activityArgs = { userId, ...bounds };
+  const activityArgs = { userId, from: bounds.from, to: bounds.to, days };
   const activity = useHomeActivityQuery(activityArgs, {
     skip: !userData,
     refetchOnMountOrArgChange: 30,
   });
+  // The chart draws a window of days; for all orders that is only the latest month of them.
+  const chartOrders = useMemo(
+    () =>
+      activity.currentData && period.kind === 'all'
+        ? ordersWithin(activity.currentData, bounds.chartFrom, days)
+        : activity.currentData,
+    [activity.currentData, period.kind, bounds.chartFrom, days],
+  );
   const recent = useOrdersQuery(
     { page: 1, pageSize: 3 },
     { skip: !userData, refetchOnMountOrArgChange: 30 },
@@ -44,7 +53,7 @@ export default function HomeScreen({ navigation }: ScreenProps) {
     await Promise.all([
       dispatch(
         homeApi.endpoints.homeActivity.initiate(
-          { userId, ...next },
+          { userId, from: next.from, to: next.to, days: next.days },
           { subscribe: false, forceRefetch: true },
         ),
       ),
@@ -158,8 +167,8 @@ export default function HomeScreen({ navigation }: ScreenProps) {
         <OrderActivity
           period={period}
           days={days}
-          from={bounds.from}
-          data={activity.currentData}
+          from={bounds.chartFrom}
+          data={chartOrders}
           busy={activity.isFetching}
           error={!!activity.error}
           onPeriod={(value) => {

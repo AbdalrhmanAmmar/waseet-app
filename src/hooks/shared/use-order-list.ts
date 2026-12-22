@@ -19,7 +19,8 @@ export function useOrderList(useQuery: QueryHook) {
   const window = range ? periodWindow({ kind: 'range', ...range }) : null;
   // The server filters by FromDate/ToDate, so the range is part of the cache key.
   const result = useQuery(
-    String(userData?.userId ?? '') + (window ? `|${window.from}|${window.to}` : ''),
+    String(userData?.userId ?? '') +
+      (window?.from && window.to ? `|${window.from}|${window.to}` : ''),
   );
   const orders = [
     ...new Map(

@@ -802,7 +802,8 @@ test('external editing permits assigned management while waiting and rejects a c
   const api = await setup(page, 'ManagementEmployee', true);
   api.state.order.status = 'Printed Confirmed';
   Object.assign(api.state.order, { oliveryStatus: 'printing_waiting' });
-  await page.getByRole('button', { name: /^تحديث حالة (التوصيل|زحل)$/ }).click();
+  // Wait for the refetch: tapping "edit" mid-refresh made this test flaky.
+  await refreshDetails(page);
   await expect(page.getByRole('button', { name: 'تعديل الطلب', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'تعديل الطلب', exact: true }).click();
   await page.getByRole('textbox', { name: 'العنوان التفصيلي *', exact: true }).fill('عنوان معدل');

@@ -5,7 +5,11 @@ import type { Order } from '@/types/models';
 export const homeApi = baseApi.injectEndpoints({
   overrideExisting: process.env.NODE_ENV === 'development',
   endpoints: (build) => ({
-    homeActivity: build.query<Order[], { userId: string; from: string; to: string; days: number }>({
+    // Without from/to it loads every order of the account (the "all" period).
+    homeActivity: build.query<
+      Order[],
+      { userId: string; from?: string; to?: string; days: number }
+    >({
       async queryFn({ from, to, days }, _api, _options, query) {
         const items: Order[] = [];
         const seen = new Set<string>();
@@ -15,7 +19,11 @@ export const homeApi = baseApi.injectEndpoints({
           for (let page = 1; page <= pages; page++) {
             const result = await query({
               url: 'orders',
-              params: { FromDate: from, ToDate: to, page, pageSize: 100 },
+              params: {
+                ...(from && to ? { FromDate: from, ToDate: to } : {}),
+                page,
+                pageSize: 100,
+              },
             });
             if (result.error) return { error: result.error };
             const body = orderPage(result.data);
@@ -23,7 +31,12 @@ export const homeApi = baseApi.injectEndpoints({
               expected = body.totalCount;
               pages = Math.max(1, body.totalPages);
             }
-            if (pages > 50) throw new Error('عدد الطلبات كبير لهذه الفترة. اختر فترة أقصر.');
+            if (pages > 50)
+              throw new Error(
+                from
+                  ? 'عدد الطلبات كبير لهذه الفترة. اختر فترة أقصر.'
+                  : 'عدد الطلبات كبير لعرضها كلها. اختر فترة محددة.',
+              );
             if (
               body.totalCount !== expected ||
               Math.max(1, body.totalPages) !== pages ||
@@ -40,7 +53,8 @@ export const homeApi = baseApi.injectEndpoints({
             }
           }
           if (items.length !== expected) throw new Error('لم تكتمل بيانات الطلبات للفترة المختارة');
-          dailyOrders(items, from, days);
+          // A dated request must return exactly that period's days.
+          if (from) dailyOrders(items, from, days);
           return { data: items };
         } catch (error) {
           return {

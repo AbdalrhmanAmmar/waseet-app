@@ -12,8 +12,11 @@ export function periodBounds(days: number, now = new Date()) {
 }
 // The home summary covers a rolling window (last 7/30 days) or an explicit from–to range.
 // Range days are local calendar days written as YYYY-MM-DD.
+// "all" is the default: every order of the account, so the totals match the dashboard.
 export type HomePeriod =
-  { kind: 'days'; days: 7 | 30 } | { kind: 'range'; from: string; to: string };
+  { kind: 'all' } | { kind: 'days'; days: 7 | 30 } | { kind: 'range'; from: string; to: string };
+// With no period there is no natural chart width, so the chart shows the latest month.
+export const ALL_TIME_CHART_DAYS = 30;
 // 50 pages x 100 orders is the most the summary downloads; three months keeps that realistic.
 export const MAX_RANGE_DAYS = 92;
 export const dayKey = (date: Date) =>
@@ -41,17 +44,41 @@ export function rangeError(from: string, to: string, now = new Date()): string |
   return null;
 }
 /** ISO bounds (local start/end of day) and the number of calendar days a period covers. */
-export function periodWindow(period: HomePeriod, now = new Date()) {
-  if (period.kind === 'days') return { ...periodBounds(period.days, now), days: period.days };
+/**
+ * What to ask the server for (`from`/`to`, absent for all orders) and what the chart draws
+ * (`chartFrom` + `days` calendar days).
+ */
+export function periodWindow(
+  period: HomePeriod,
+  now = new Date(),
+): { from?: string; to?: string; chartFrom: string; days: number } {
+  if (period.kind === 'all')
+    return { chartFrom: periodBounds(ALL_TIME_CHART_DAYS, now).from, days: ALL_TIME_CHART_DAYS };
+  if (period.kind === 'days') {
+    const bounds = periodBounds(period.days, now);
+    return { ...bounds, chartFrom: bounds.from, days: period.days };
+  }
   const start = parseDay(period.from) ?? now,
     end = parseDay(period.to) ?? now;
   const to = new Date(end);
   to.setHours(23, 59, 59, 999);
-  return { from: start.toISOString(), to: to.toISOString(), days: daysBetween(start, end) };
+  const from = start.toISOString();
+  return { from, to: to.toISOString(), chartFrom: from, days: daysBetween(start, end) };
+}
+/** Orders created inside the chart's days; all-time data reaches far beyond them. */
+export function ordersWithin(orders: Order[], from: string, days: number) {
+  const start = new Date(from).getTime();
+  const end = new Date(from);
+  end.setDate(end.getDate() + days);
+  return orders.filter((order) => {
+    const created = new Date(order.createdAt ?? '').getTime();
+    return Number.isFinite(created) && created >= start && created < end.getTime();
+  });
 }
 const shortDay = (value: string) =>
   parseDay(value)?.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' }) ?? value;
 export function periodLabel(period: HomePeriod) {
+  if (period.kind === 'all') return 'كل الفترات';
   if (period.kind === 'days') return period.days === 7 ? 'آخر 7 أيام' : 'آخر 30 يومًا';
   return period.from === period.to
     ? shortDay(period.from)
@@ -140,18 +167,30 @@ const BY_STATUS: Record<string, OrderOutcome> = {
   cancelled: 'cancelled',
   postponed: 'postponed',
 };
+const ZUHAL_RETURNING = [
+  'branch_returned',
+  'ready_for_return',
+  'returned_in_progress',
+  'returned_delivered',
+  'completed_returned',
+  'deleted',
+];
 type OutcomeFields = Pick<Order, 'status' | 'oliveryStatus' | 'orderType' | 'deliveryCarrier'>;
 export function orderOutcome(order: OutcomeFields): OrderOutcome | null {
   // Return orders run their own lifecycle and are not sales outcomes.
   if (normalizeStatus(order.orderType) === 'return') return null;
   const shipment = order.oliveryStatus?.trim();
+  const status = normalizeStatus(order.status);
   // Al Basha reports in its own vocabulary, so its orders follow the local status.
   if (shipment && !isAlBashaOrder(order)) {
-    const byShipment = BY_OLIVERY[shipmentCode(shipment)];
+    const code = shipmentCode(shipment);
+    const byShipment = BY_OLIVERY[code];
     if (byShipment) return byShipment;
+    // A shipment on its way back is no longer "confirmed", whatever the local status still says.
+    if (ZUHAL_RETURNING.includes(code)) return status === 'cancelled' ? 'cancelled' : null;
   }
   // Completed_return is deliberately unclassified: it may close a cancelled or a refused order.
-  return BY_STATUS[normalizeStatus(order.status)] ?? null;
+  return BY_STATUS[status] ?? null;
 }
 export function outcomeCounts(orders: OutcomeFields[]) {
   const counts = Object.fromEntries(ORDER_OUTCOMES.map((key) => [key, 0])) as Record<
