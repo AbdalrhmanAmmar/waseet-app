@@ -216,7 +216,7 @@ export default function WithdrawalScreen() {
                 }}
                 onBlur={() => setNoteTouched(true)}
                 editable={!blocked}
-                placeholder="أضف ملاحظة تخص طلبك…"
+                placeholder="الرجاء إضافة المعلومات البنكية للتحويل أو كليك"
                 placeholderTextColor={p.muted}
                 multiline
                 style={[s.note, noteTouched && validation.note ? { borderColor: p.danger } : null]}

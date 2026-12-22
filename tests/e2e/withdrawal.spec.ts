@@ -83,6 +83,11 @@ test('withdrawal requires a note and shows the validation message in Arabic', as
   const { posts } = await setup(page);
   await page.getByLabel('مبلغ السحب').fill('20');
   const note = page.getByLabel('ملاحظة طلب السحب');
+  // The empty box tells the merchant what to write: bank transfer or CliQ details.
+  await expect(note).toHaveAttribute(
+    'placeholder',
+    'الرجاء إضافة المعلومات البنكية للتحويل أو كليك',
+  );
   await note.fill(' ');
   await note.blur();
   await expect(page.getByText('ملاحظة طلب السحب مطلوبة', { exact: true })).toBeVisible();
