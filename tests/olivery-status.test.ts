@@ -35,9 +35,17 @@ test('all provider titles share display, filter and eligibility identity with th
   }
 });
 test('Arabic edit and return eligibility preserve the distinct printing states', () => {
-  for (const status of ['waiting', 'بالانتظار', 'printing_waiting', 'بانتظار الطباعة'])
+  // Management edits through every pre-pickup Zuhal state, waiting_printed included.
+  for (const status of [
+    'waiting',
+    'بالانتظار',
+    'printing_waiting',
+    'بانتظار الطباعة',
+    'waiting_printed',
+    'بالانتظار مطبوع',
+  ])
     assert.equal(canEditExternal({ ...order, oliveryStatus: status }, actor, 'external'), true);
-  for (const status of ['waiting_printed', 'بالانتظار مطبوع', 'future_state'])
+  for (const status of ['picked_up', 'future_state'])
     assert.equal(canEditExternal({ ...order, oliveryStatus: status }, actor, 'external'), false);
   assert.equal(
     externalReturnReason({ ...order, oliveryStatus: 'تم التسليم ويوجد مرتجع' }, actor, 'external'),

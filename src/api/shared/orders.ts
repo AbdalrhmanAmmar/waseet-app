@@ -24,7 +24,18 @@ export const ordersApi = baseApi.injectEndpoints({
         initialPageParam: 1,
         getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
       },
-      query: ({ pageParam }) => ({ url: 'orders', params: { page: pageParam, pageSize: 20 } }),
+      // The cache key is "userId" or "userId|fromISO|toISO" for a date-filtered list.
+      query: ({ queryArg, pageParam }) => {
+        const [, from, to] = queryArg.split('|');
+        return {
+          url: 'orders',
+          params: {
+            page: pageParam,
+            pageSize: 20,
+            ...(from && to ? { FromDate: from, ToDate: to } : {}),
+          },
+        };
+      },
       transformResponse: (data, _meta, args) =>
         page(data, { page: args.pageParam, pageSize: 20 }, order),
       providesTags: ['Orders'],
@@ -82,7 +93,8 @@ export const ordersApi = baseApi.injectEndpoints({
         data: {
           ...data,
           ...(secondCustomerPhone?.trim()
-            ? { second_customer_phone: secondCustomerPhone.trim() }
+            ? // The backend reads the camelCase key; the old snake_case one was silently dropped.
+              { secondCustomerPhone: secondCustomerPhone.trim() }
             : {}),
         },
       }),

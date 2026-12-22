@@ -1,5 +1,11 @@
 import type { Order, Page, PageParams, Product, DeliveryArea } from '@/types/models';
 import { mediaUrl, optionalPrice } from '@/domain/product-details';
+import {
+  readAlBashaFields,
+  readCarrier,
+  readRejectReason,
+  routedDeliveryMode,
+} from '@/domain/order-carrier';
 type Raw = Record<string, any>;
 export function unwrap(value: unknown): any {
   const body = value as Raw | null;
@@ -93,8 +99,45 @@ export function order(item: Raw): Order {
     const value = firstDefined(item, keys);
     return typeof value === 'boolean' ? value : undefined;
   };
+  const trimmed = (value: unknown) =>
+    typeof value === 'string' && value.trim() ? value.trim() : null;
+  const deliveryType = trimmed(
+    firstDefined(item, ['deliveryType', 'delivery_type', 'DeliveryType']),
+  );
+  const storedMode = item.deliveryMode ?? item.delivery_mode ?? item.DeliveryMode;
+  const alBasha = readAlBashaFields(item);
+  const oliverySequence = routingValue(
+    item,
+    ['oliverySequence', 'olivery_sequence', 'OliverySequence'],
+    ['oliverySequence', 'olivery_sequence', 'OliverySequence', 'sequence', 'Sequence'],
+  );
+  const oliveryStatus = routingValue(
+    item,
+    ['oliveryStatus', 'olivery_status', 'OliveryStatus'],
+    ['oliveryStatus', 'olivery_status', 'OliveryStatus', 'status', 'Status'],
+  );
+  const present = (value: unknown) =>
+    (typeof value === 'number' && value > 0) ||
+    (typeof value === 'string' && !!value.trim() && value.trim() !== '0');
   return {
     ...item,
+    ...alBasha,
+    deliveryType,
+    deliveryCarrier: readCarrier(
+      item,
+      deliveryType,
+      trimmed(storedMode),
+      alBasha,
+      present(rawId) || present(oliverySequence) || present(oliveryStatus),
+    ),
+    oliveryRejectReason: readRejectReason(item),
+    createdByMerchantEmployeeName: trimmed(
+      firstDefined(item, [
+        'createdByMerchantEmployeeName',
+        'created_by_merchant_employee_name',
+        'CreatedByMerchantEmployeeName',
+      ]),
+    ),
     userId: item.userId ?? item.UserId,
     // UserId is the owner merchant for an employee-created order; this names the employee.
     createdByMerchantEmployeeId: firstDefined(item, [
@@ -103,24 +146,13 @@ export function order(item: Raw): Order {
       'CreatedByMerchantEmployeeId',
     ]),
     orderType: item.orderType ?? item.order_type ?? item.OrderType,
-    deliveryMode: item.deliveryMode ?? item.delivery_mode ?? item.DeliveryMode,
+    // deliveryType wins: an order converted to a carrier keeps its original (internal) area.
+    deliveryMode: routedDeliveryMode(deliveryType) ?? routedDeliveryMode(storedMode) ?? storedMode,
     oliveryOrderId: reference(
       rawId !== undefined ? rawId : item.olivery === null ? null : undefined,
     ),
-    oliverySequence: reference(
-      routingValue(
-        item,
-        ['oliverySequence', 'olivery_sequence', 'OliverySequence'],
-        ['oliverySequence', 'olivery_sequence', 'OliverySequence', 'sequence', 'Sequence'],
-      ),
-    ),
-    oliveryStatus: optionalText(
-      routingValue(
-        item,
-        ['oliveryStatus', 'olivery_status', 'OliveryStatus'],
-        ['oliveryStatus', 'olivery_status', 'OliveryStatus', 'status', 'Status'],
-      ),
-    ),
+    oliverySequence: reference(oliverySequence),
+    oliveryStatus: optionalText(oliveryStatus),
     note:
       optionalText(firstDefined(item, ['note', 'Note', 'orderNote', 'order_note']))?.trim() || null,
     deliveryStatus: optionalText(

@@ -53,6 +53,15 @@ export interface Order {
   userId?: Id | null;
   /** Set when a MerchantEmployee created the order (userId is then the owner merchant). */
   createdByMerchantEmployeeId?: Id | null;
+  createdByMerchantEmployeeName?: string | null;
+  /** Persisted routing ("Internal", "Olivery", "AlBasha"…); wins over the area's own type. */
+  deliveryType?: string | null;
+  /** External shipping company: Zuhal ("olivery") or Al Basha. Null for internal/unknown. */
+  deliveryCarrier?: 'olivery' | 'albasha' | null;
+  alBashaStatus?: string | null;
+  alBashaReference?: string | null;
+  /** Why Zuhal put the shipment on hold. */
+  oliveryRejectReason?: string | null;
   /** Order note entered at creation (mobile or dashboard). */
   note?: string | null;
   orderId: Id;
@@ -99,7 +108,7 @@ export interface OrderInput {
   secondCustomerPhone?: string;
   customerArea: string;
   customerAddress: string;
-  /** Order note; create only (PUT orders/{id} does not accept it). */
+  /** Order note. On PUT it is always sent; an empty string clears it. */
   note?: string;
   items: { productCode: number; quantity: number; actualSellPriceUSD: number; color: string }[];
 }

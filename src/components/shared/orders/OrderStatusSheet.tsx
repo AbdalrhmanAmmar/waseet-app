@@ -1,7 +1,7 @@
 import { ReturnSettlement } from './InternalReturnPanel';
 import { returnSettlementSnapshot } from '@/domain/internal-return';
 import {
-  externalTerminal,
+  externalClosedFor,
   externalTargets,
   externalActionReason,
   externalActionFor,
@@ -17,6 +17,7 @@ import {
   internalRequiresNote,
   internalActionFor,
   reversesRefusal,
+  reopensOrder,
 } from '@/domain/internal-order-policy';
 import { useRef, useState } from 'react';
 import {
@@ -76,7 +77,10 @@ export function OrderStatusSheet({
   const loading = query.isFetching || areas.isFetching;
   const validOrder = order && String(order.orderId) === String(orderId);
   const terminal =
-    order && (mode === 'internal' ? internalTerminal(order.status) : externalTerminal(order));
+    order &&
+    (mode === 'internal'
+      ? internalTerminal(order.status)
+      : externalClosedFor(order, actorFromUser(userData)));
   const options = !terminal
     ? mode === 'internal' && order
       ? internalTargets(order, actorFromUser(userData), mode).map((value) => ({
@@ -96,6 +100,7 @@ export function OrderStatusSheet({
   const ready = !loading && !query.error && !contextError && validOrder && !!selected;
   const needsNote = internalRequiresNote(order?.status ?? '', status);
   const reversingRefusal = mode === 'internal' && reversesRefusal(order?.status ?? '', status);
+  const reopening = reopensOrder(order?.status ?? '', status);
   const [verify, verification] = useRefreshExternalOrderMutation();
   const [uncertain, setUncertain] = useState(false);
   const copyFor = (target: string) =>
@@ -113,9 +118,11 @@ export function OrderStatusSheet({
       setError(
         reversingRefusal
           ? 'اكتب سبب تغيير حالة الطلب المرفوض قبل المتابعة.'
-          : resolvingStuck
-            ? 'اكتب ملاحظة حل التعثر قبل المتابعة.'
-            : 'اكتب سبب تعثر الطلب قبل المتابعة.',
+          : reopening
+            ? 'اكتب سبب إعادة فتح الطلب قبل المتابعة.'
+            : resolvingStuck
+              ? 'اكتب ملاحظة حل التعثر قبل المتابعة.'
+              : 'اكتب سبب تعثر الطلب قبل المتابعة.',
       );
       return;
     }
@@ -349,11 +356,13 @@ export function OrderStatusSheet({
                     placeholder={
                       reversingRefusal
                         ? 'سبب تغيير حالة الطلب المرفوض (مطلوب)'
-                        : resolvingStuck && needsNote
-                          ? 'ملاحظة الحل (مطلوبة)'
-                          : normalizeStatus(status) === 'stuck'
-                            ? 'سبب التعثر (مطلوب)'
-                            : 'ملاحظات تغيير الحالة (اختياري)'
+                        : reopening
+                          ? 'سبب إعادة فتح الطلب (مطلوب)'
+                          : resolvingStuck && needsNote
+                            ? 'ملاحظة الحل (مطلوبة)'
+                            : normalizeStatus(status) === 'stuck'
+                              ? 'سبب التعثر (مطلوب)'
+                              : 'ملاحظات تغيير الحالة (اختياري)'
                     }
                     value={notes}
                     onChangeText={(text) => {

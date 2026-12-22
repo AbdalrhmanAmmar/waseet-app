@@ -163,10 +163,10 @@ test('Olivery return close-out is offered from canceled or branch_returned only'
       );
   const canceled = { ...external, status: 'Cancelled', oliveryStatus: 'canceled' };
   assert.deepEqual(externalTargets(canceled, { role: 'Merchant', userId: 7 }, 'external'), []);
-  assert.deepEqual(
-    externalTargets({ ...canceled, oliveryOrderId: null }, management, 'external'),
-    [],
-  );
+  // Without a Zuhal shipment there is nothing to close out; management may still reopen.
+  assert.deepEqual(externalTargets({ ...canceled, oliveryOrderId: null }, management, 'external'), [
+    'Processing',
+  ]);
   assert.match(externalActionFor(canceled, 'completed_returned')!.effect, /لا يتغير المخزون/);
   assert.match(
     externalActionFor({ ...canceled, oliveryStatus: 'branch_returned' }, 'completed_returned')!

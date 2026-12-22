@@ -12,6 +12,7 @@ import { useScreenProps } from '@/navigation/use-screen-props';
 import { OrderStatusSummary } from './OrderStatusSummary';
 import { mutationError } from '@/domain/order-workflow';
 import type { Order } from '@/types/models';
+import { carrierReference, isAlBashaOrder } from '@/domain/order-carrier';
 export function ExternalOrderPanel({ order }: { order: Order }) {
   const { userData } = useSession(),
     actor = actorFromUser(userData);
@@ -41,21 +42,31 @@ export function ExternalOrderPanel({ order }: { order: Order }) {
     }
   };
   const recorded = order.items.filter((i) => Number(i.returnedQuantity) > 0);
+  const alBasha = isAlBashaOrder(order);
+  const shipment = carrierReference(order);
   return (
     <>
       <Card>
-        <Text style={ui.title}>متابعة الشحنة · زحل</Text>
-        <Text style={ui.caption}>مراحل الشحنة تتحدث من شركة التوصيل تلقائيًا.</Text>
-        <OrderStatusSummary order={order} mode="external" showMode={false} />
-        {!!order.oliverySequence && (
-          <Text style={ui.caption}>مرجع الشحنة: {String(order.oliverySequence)}</Text>
+        <Text style={ui.title}>متابعة الشحنة · {alBasha ? 'الباشا' : 'زحل'}</Text>
+        <Text style={ui.caption}>
+          {alBasha
+            ? 'شركة الباشا تدير هذه الشحنة؛ حالتها للعرض فقط ولا تتغير من التطبيق.'
+            : 'مراحل الشحنة تتحدث من شركة التوصيل تلقائيًا.'}
+        </Text>
+        <OrderStatusSummary order={order} mode="external" showMode={false} showShipment={false} />
+        {shipment && (
+          <Text selectable style={ui.caption}>
+            مرجع الشحنة: {shipment.reference}
+          </Text>
         )}
-        <Button
-          title="تحديث حالة زحل"
-          secondary
-          loading={refreshing.isLoading}
-          onPress={() => void verify()}
-        />
+        {!alBasha && (
+          <Button
+            title="تحديث حالة زحل"
+            secondary
+            loading={refreshing.isLoading}
+            onPress={() => void verify()}
+          />
+        )}
         {updated && (
           <Text style={ui.caption}>
             آخر تحديث ناجح:{' '}

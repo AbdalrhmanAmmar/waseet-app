@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { normalizeStatus, type DeliveryMode } from './order-workflow';
 import type { Id, Order, OrderIssue } from '@/types/models';
+import { isAlBashaOrder } from './order-carrier';
+import { shipmentCode } from './external-order-policy';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -146,23 +148,31 @@ export function issueActorLabel(issue: OrderIssue) {
   return issue.createdById ? `${label} #${issue.createdById}` : role ? label : null;
 }
 
+const ISSUE_STATUSES = ['delivered', 'completed'];
+/** Zuhal reports delivery on its own status; the local one of its orders never reaches Delivered. */
+const followsZuhal = (order: Order, mode: DeliveryMode) =>
+  mode === 'external' && !isAlBashaOrder(order);
+
+// Same rule as the dashboard: the order's own status decides, and for Zuhal shipments Zuhal's
+// status does too. The filtered DeliveryStatus is not used: it is empty once an internal order
+// is Completed, which used to block issues on completed orders.
 export function orderIssueEligibility(order: Order, mode: DeliveryMode) {
   if (mode === 'unknown')
     return {
       allowed: false,
       reason: 'تعذر تحديد طريقة التوصيل. حدّث تفاصيل الطلب ثم حاول مرة أخرى.',
     };
-  const status = (mode === 'external' ? order.oliveryStatus : order.deliveryStatus)?.trim();
-  if (!status)
-    return {
-      allowed: false,
-      reason: `${mode === 'external' ? 'حالة زحل' : 'حالة التوصيل'} غير متاحة. حدّث تفاصيل الطلب قبل تسجيل مشكلة.`,
-    };
-  // A completed order was delivered first, so it stays eligible (matches the dashboard rule).
-  if (!['delivered', 'completed'].includes(normalizeStatus(status)))
-    return {
-      allowed: false,
-      reason: `يتاح تسجيل المشكلة عندما تكون ${mode === 'external' ? 'حالة زحل' : 'حالة التوصيل'} «تم التسليم» أو «مكتمل».`,
-    };
-  return { allowed: true, reason: null };
+  const zuhal = followsZuhal(order, mode);
+  if (
+    ISSUE_STATUSES.includes(normalizeStatus(order.status)) ||
+    (zuhal && ISSUE_STATUSES.includes(shipmentCode(order.oliveryStatus)))
+  )
+    return { allowed: true, reason: null };
+  const source = zuhal ? 'حالة زحل' : 'حالة الطلب';
+  return {
+    allowed: false,
+    reason: (zuhal ? order.oliveryStatus : order.status)?.trim()
+      ? `يتاح تسجيل المشكلة عندما تكون ${source} «تم التسليم» أو «مكتمل».`
+      : `${source} غير متاحة. حدّث تفاصيل الطلب قبل تسجيل مشكلة.`,
+  };
 }

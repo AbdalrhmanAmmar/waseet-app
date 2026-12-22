@@ -100,6 +100,7 @@ export const orderVersion = (order: Order) =>
     order.secondCustomerPhone ?? '',
     order.customerArea,
     order.customerAddress,
+    order.note ?? '',
     order.deliveryFee,
     order.orderTotalUSD,
     order.updatedAt,
@@ -111,6 +112,7 @@ export function validateOrderUpdate(input: OrderInput, mode: DeliveryMode = 'ext
   if (phoneError) return phoneError;
   if (input.customerAddress.trim().length < 4) return 'أدخل عنوانًا تفصيليًا.';
   if (!input.customerArea.trim()) return 'اختر منطقة التوصيل.';
+  if ((input.note?.trim().length ?? 0) > 500) return 'ملاحظة الطلب لا تتجاوز 500 حرف.';
   if (!input.items.length) return 'أضف منتجًا واحدًا على الأقل.';
   const seen = new Set<number>();
   for (const row of input.items) {

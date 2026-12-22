@@ -14,6 +14,7 @@ import { Controller, useForm, useWatch, type FieldPath } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import type { InferType } from 'yup';
 import AuthFormLayout from '@/components/auth/AuthFormLayout';
+import { useWhatsAppHelp, WhatsAppHelpIcon, WhatsAppHelpRow } from '@/components/auth/WhatsAppHelp';
 import {
   AuthButton,
   AuthNotice,
@@ -209,6 +210,8 @@ export default function SignUpScreen({ navigation }: ScreenProps) {
       },
     )();
   const clearServerError = () => setServerError('');
+  // Stuck during sign-up? One tap opens a WhatsApp chat with support.
+  const help = useWhatsAppHelp();
   const contactNext = () => setFocus(role === 'DeliveryAgent' ? 'city' : 'address');
   const header = (
     <View style={s.header}>
@@ -216,6 +219,7 @@ export default function SignUpScreen({ navigation }: ScreenProps) {
         <Image source={Images.brandLogo} style={s.logo} />
         <Text style={s.brandName}>الوسيط الذكي</Text>
       </View>
+      <WhatsAppHelpIcon onPress={() => void help.open()} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="رجوع"
@@ -647,6 +651,7 @@ export default function SignUpScreen({ navigation }: ScreenProps) {
           <Text style={s.link}>تسجيل الدخول</Text>
         </Pressable>
       </View>
+      <WhatsAppHelpRow onPress={() => void help.open()} error={help.error} />
     </AuthFormLayout>
   );
 }

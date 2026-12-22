@@ -131,3 +131,40 @@ test('login design remains usable on a narrow phone and shows server errors', as
     animations: 'disabled',
   });
 });
+
+test('sign-up offers WhatsApp help on every step, opening a chat with the support number', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    const opened: string[] = [];
+    Object.assign(window, { openedLinks: opened });
+    window.open = ((url: string | URL) => {
+      opened.push(String(url));
+      return null;
+    }) as typeof window.open;
+  });
+  await page.route('**/api/**', (route) => route.fulfill({ json: { isSuccess: true, data: [] } }));
+  await page.goto('/register');
+  const links = () =>
+    page.evaluate(() => (window as unknown as { openedLinks: string[] }).openedLinks);
+  // Header icon: within reach on the first step…
+  await page.getByRole('link', { name: 'مساعدة عبر واتساب', exact: true }).click();
+  // …and the worded row under the form.
+  const row = page.getByTestId('signup-whatsapp-help');
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText('لم تستطع التسجيل؟');
+  await page.screenshot({ path: 'test-results/signup-whatsapp-help.png', animations: 'disabled' });
+  await row.click();
+  // Still there after moving to the next step.
+  await personal(page);
+  await page.getByRole('link', { name: 'مساعدة عبر واتساب', exact: true }).click();
+  const opened = await links();
+  expect(opened).toHaveLength(3);
+  for (const link of opened) {
+    const url = new URL(link);
+    expect(url.origin + url.pathname).toBe('https://wa.me/962799846924');
+    expect(url.searchParams.get('text')).toContain('إنشاء حساب');
+  }
+});

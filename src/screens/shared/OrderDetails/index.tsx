@@ -2,7 +2,8 @@ import { isMerchantRole } from '@/auth/roles';
 import { orderEditDecision } from '@/domain/order-edit-policy';
 import { customerWhatsAppUrl } from '@/domain/order-phone';
 import { InternalReturnPanel } from '@/components/shared/orders/InternalReturnPanel';
-import { externalTerminal } from '@/domain/external-order-policy';
+import { externalClosedFor } from '@/domain/external-order-policy';
+import { orderCreatorLabel } from '@/domain/order-creator';
 import { ExternalOrderPanel } from '@/components/shared/orders/ExternalOrderPanel';
 import { actorFromUser, internalTerminal } from '@/domain/internal-order-policy';
 import { useState } from 'react';
@@ -71,11 +72,14 @@ function DetailsContent({
   const [contactError, setContactError] = useState(''),
     [copied, setCopied] = useState(false);
   const terminal =
-    mode.mode === 'internal' ? internalTerminal(order.status) : externalTerminal(order);
+    mode.mode === 'internal'
+      ? internalTerminal(order.status)
+      : externalClosedFor(order, actorFromUser(userData));
   const editDecision = orderEditDecision(order, actorFromUser(userData), mode.mode);
   const canEdit =
     can('orders.edit') && editDecision.allowed && !mode.isFetching && !stale && !refreshing;
   const returning = mode.mode === 'internal' && String(order.orderType).toLowerCase() === 'return';
+  const creatorLabel = orderCreatorLabel(order, userData);
   const phone = orderPhone(order.customerMobile);
   const secondPhone = orderPhone(order.secondCustomerPhone ?? undefined);
   const itemsTotal = order.items.reduce(
@@ -146,6 +150,11 @@ function DetailsContent({
       )}
       <Card>
         <Text style={ui.title}>بيانات العميل</Text>
+        {!!creatorLabel && (
+          <Text testID="order-creator" style={{ color: p.primary }}>
+            أنشأ الطلب: {creatorLabel}
+          </Text>
+        )}
         <Text>العميل: {order.customerName}</Text>
         {[
           { label: 'الهاتف الأساسي', value: order.customerMobile },

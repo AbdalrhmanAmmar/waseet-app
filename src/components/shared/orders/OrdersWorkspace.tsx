@@ -1,5 +1,5 @@
-import { externalTerminal } from '@/domain/external-order-policy';
-import { internalTerminal } from '@/domain/internal-order-policy';
+import { externalClosedFor, externalTerminal } from '@/domain/external-order-policy';
+import { actorFromUser, internalTerminal } from '@/domain/internal-order-policy';
 import { OrderDeliveryFilters } from './OrderDeliveryFilters';
 import { useOrderDeliveryFilters } from '@/hooks/shared/use-order-delivery-filters';
 import { resolveDeliveryMode } from '@/domain/order-delivery-list';
@@ -234,7 +234,7 @@ export function OrdersWorkspace({
               resolveDeliveryMode(item, delivery.areas) === 'internal'
                 ? internalTerminal(item.status)
                 : resolveDeliveryMode(item, delivery.areas) === 'external'
-                  ? externalTerminal(item)
+                  ? externalClosedFor(item, actorFromUser(userData))
                   : isOrderTerminal(item.status, statuses.data)
             }
             onOpen={() => navigation.navigate('OrderDetails', { orderId: item.orderId })}

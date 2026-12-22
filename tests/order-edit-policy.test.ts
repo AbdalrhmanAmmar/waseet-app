@@ -74,8 +74,17 @@ test('external editing follows dashboard OR rule and uses only raw Olivery statu
     ).allowed,
     true,
   );
+  // waiting_printed: management only; owners stop at waiting / printing_waiting.
   assert.equal(
     orderEditDecision({ ...external, oliveryStatus: 'waiting_printed' }, actor, 'external').allowed,
+    true,
+  );
+  assert.equal(
+    orderEditDecision(
+      { ...external, userId: 7, oliveryStatus: 'waiting_printed' },
+      { role: 'SalesEmployee', userId: 7 },
+      'external',
+    ).allowed,
     false,
   );
   assert.equal(
@@ -201,15 +210,19 @@ test('external: Processing/Stuck/Confirmed OR raw waiting/printing_waiting, neve
     for (const oliveryStatus of olivery) {
       const current = { ...order, ...owned, oliveryOrderId: 88, status, oliveryStatus };
       const code = oliveryStatus === 'بالانتظار' ? 'waiting' : oliveryStatus;
-      const expected =
+      const open = (prePickup: string[]) =>
         status !== 'In_Company' &&
-        (['Processing', 'Stuck', 'Confirmed'].includes(status) ||
-          ['waiting', 'printing_waiting'].includes(code ?? ''));
-      // External orders: one window for management and owners alike.
+        (['Processing', 'Stuck', 'Confirmed'].includes(status) || prePickup.includes(code ?? ''));
+      // Same window for everyone, except that management also edits at waiting_printed.
       for (const role of ['ManagementEmployee', ...OWNERS, 'DeliveryAgent'])
         assert.equal(
           orderEditDecision(current, { role, userId: 7 }, 'external').allowed,
-          role !== 'DeliveryAgent' && expected,
+          role !== 'DeliveryAgent' &&
+            open(
+              role === 'ManagementEmployee'
+                ? ['waiting', 'printing_waiting', 'waiting_printed']
+                : ['waiting', 'printing_waiting'],
+            ),
           `${role} / ${status} / ${oliveryStatus}`,
         );
       // The filtered DeliveryStatus must never open the window on its own.

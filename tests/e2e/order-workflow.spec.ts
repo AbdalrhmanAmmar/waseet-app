@@ -236,7 +236,9 @@ test('delivered order supports issue creation and resolution like the dashboard'
   page,
 }) => {
   const api = await setup(page, 'ManagementEmployee');
-  api.state.order.deliveryStatus = 'Delivered';
+  // The order's own status decides; a Completed internal order has no DeliveryStatus at all.
+  api.state.order.status = 'Completed';
+  Object.assign(api.state.order, { deliveryStatus: null });
   await page.getByRole('button', { name: 'تحديث حالة التوصيل', exact: true }).click();
   const create = page.getByRole('button', { name: 'تسجيل مشكلة', exact: true });
   await expect(create).toBeEnabled();
@@ -322,6 +324,7 @@ for (const role of Object.keys(paths) as Role[]) {
         customerArea: 'دمشق',
         customerAddress: 'شارع جديد، بناء 9',
         secondCustomerPhone: '+20 (100) 123-4567',
+        note: '',
         items: [{ productCode: 11, quantity: 3, actualSellPriceUSD: 15, color: 'أبيض' }],
       },
     });
@@ -558,6 +561,8 @@ test('confirmed external order cannot advance manually and malformed details ren
   const api = await setup(page, 'DeliveryAgent', true);
   api.state.order.status = 'Confirmed';
   await page.getByRole('button', { name: /^تحديث حالة (التوصيل|زحل)$/ }).click();
+  // Let the refresh settle first: opening the sheet mid-refresh made this test flaky.
+  await expect(page.getByText(/آخر تحديث ناجح/)).toBeVisible();
   await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'عالق', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'مراجعة التغيير', exact: true })).toBeDisabled();
@@ -602,7 +607,9 @@ test('internal return stages and normal cancelled closure have distinct actions'
   await page.getByRole('button', { name: /^تحديث حالة (التوصيل|زحل)$/ }).click();
   await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
   await expect(page.getByText('إغلاق كراجع', { exact: true })).toBeVisible();
-  await page.getByRole('radio').click();
+  // Management may also reopen a cancelled order instead of closing it.
+  await expect(page.getByText('إعادة فتح الطلب', { exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: 'مكتمل راجع', exact: true }).click();
   await saveStatus(page);
   await expect.poll(() => api.writes.length).toBe(2);
   expect(api.writes[1].body).toEqual({ targetStatus: 'Completed_return' });
@@ -767,7 +774,11 @@ test('external management completes a branch-returned shipment without changing 
   expect(api.writes).toEqual([{ method: 'POST', body: { targetStatus: 'completed_returned' } }]);
   expect(api.state.order.status).toBe('Cancelled');
   await expect(page.getByText('تم تحديث حالة الطلب.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true })).toBeDisabled();
+  // The shipment is closed out; the only thing left for management is reopening the order.
+  await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
+  const sheet = page.getByTestId('management-status-sheet');
+  await expect(sheet.getByRole('radio')).toHaveCount(1);
+  await expect(sheet.getByText('إعادة فتح الطلب', { exact: true })).toBeVisible();
 });
 test('external merchant never sees In_Company or the return close-out', async ({ page }) => {
   const api = await setup(page, 'Merchant', true);
@@ -993,4 +1004,117 @@ test('live tracking displays Arabic titles and verified effects without changing
   expect(api.state.order.status).toBe('Printed Confirmed');
   await page.getByText('متابعة الشحنة · زحل', { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/olivery-tracking.png' });
+});
+
+// Refresh the details and wait for the refetched order, so the next tap never lands mid-refresh.
+async function refreshDetails(page: Page) {
+  const refetched = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith('/api/orders/21'),
+  );
+  await page.getByRole('button', { name: /^تحديث حالة (التوصيل|زحل)$/ }).click();
+  await refetched;
+  // The status button is disabled while the screen refreshes, on every kind of order.
+  await expect(
+    page.getByRole('button', { name: /^(تحديث حالة الطلب|حل الطلب المتعثر)$/ }),
+  ).toBeEnabled();
+}
+
+test('management reopens a cancelled internal order with a required reason', async ({ page }) => {
+  const api = await setup(page, 'ManagementEmployee');
+  api.state.order.status = 'Cancelled';
+  await refreshDetails(page);
+  await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
+  const sheet = page.getByTestId('management-status-sheet');
+  await expect(sheet.getByText('إعادة فتح الطلب', { exact: true })).toBeVisible();
+  await sheet.getByRole('radio', { name: 'قيد المعالجة', exact: true }).click();
+  await page.screenshot({ path: 'test-results/order-reopen.png', animations: 'disabled' });
+  await sheet.getByRole('button', { name: 'مراجعة التغيير', exact: true }).click();
+  await expect(sheet.getByRole('alert')).toContainText('سبب إعادة فتح الطلب');
+  expect(api.writes).toHaveLength(0);
+  await sheet.getByRole('textbox', { name: 'ملاحظات تغيير الحالة' }).fill('ألغي بالخطأ');
+  await saveStatus(page);
+  await expect(sheet).toHaveCount(0);
+  expect(api.writes).toEqual([
+    { method: 'POST', body: { targetStatus: 'Processing', note: 'ألغي بالخطأ' } },
+  ]);
+});
+for (const role of ['Merchant', 'MerchantEmployee', 'SalesEmployee'] as const)
+  test(`${role}: a cancelled order cannot be reopened`, async ({ page }) => {
+    const api = await setup(page, role);
+    api.state.order.status = 'Cancelled';
+    await refreshDetails(page);
+    await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
+    await expect(
+      page.getByTestId(`${roleVariant(role)}-status-sheet`).getByRole('radio'),
+    ).toHaveCount(0);
+    expect(api.writes).toHaveLength(0);
+  });
+test('management edits a Zuhal order at waiting_printed and saves the order note', async ({
+  page,
+}) => {
+  const api = await setup(page, 'ManagementEmployee', true);
+  Object.assign(api.state.order, {
+    status: 'Printed Confirmed',
+    oliverySequence: 'SEQ-777',
+    oliveryStatus: 'waiting_printed',
+  });
+  await refreshDetails(page);
+  await page.getByRole('button', { name: 'تعديل الطلب', exact: true }).click();
+  await expect(page).toHaveURL(/edit-order/);
+  const note = page.getByRole('textbox', { name: 'ملاحظة الطلب (اختياري)', exact: true });
+  await note.fill('  يفضل التسليم بعد العصر  ');
+  await note.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/edit-order-note.png', animations: 'disabled' });
+  await page.getByRole('button', { name: 'مراجعة التعديلات', exact: true }).click();
+  await expect(page.getByText('ملاحظة الطلب', { exact: true }).last()).toBeVisible();
+  await page.getByRole('button', { name: 'تأكيد وحفظ التعديلات', exact: true }).click();
+  await expect(page.getByText('تم حفظ تعديلات الطلب بنجاح', { exact: true })).toBeVisible();
+  expect(api.writes).toHaveLength(1);
+  expect(api.writes[0].method).toBe('PUT');
+  expect(api.writes[0].body.note).toBe('يفضل التسليم بعد العصر');
+});
+test('sales cannot edit at waiting_printed: that stage is management only', async ({ page }) => {
+  const api = await setup(page, 'SalesEmployee', true);
+  Object.assign(api.state.order, { status: 'Printed Confirmed', oliveryStatus: 'waiting_printed' });
+  await refreshDetails(page);
+  await expect(page.getByRole('button', { name: 'تعديل الطلب', exact: true })).toBeDisabled();
+});
+test('Zuhal shipment number and hold reason are shown with the status', async ({ page }) => {
+  const api = await setup(page, 'ManagementEmployee', true);
+  Object.assign(api.state.order, {
+    status: 'Printed Confirmed',
+    olivery: {
+      orderId: 888,
+      sequence: 'SEQ-777',
+      oliveryStatus: 'stuck',
+      rejectReason: 'العميل لا يرد',
+    },
+  });
+  Reflect.deleteProperty(api.state.order, 'oliveryOrderId');
+  await refreshDetails(page);
+  await expect(page.getByText('مرجع الشحنة: SEQ-777', { exact: true })).toBeVisible();
+  const hold = page.getByTestId('zuhal-stuck-21');
+  await expect(hold).toContainText('الشحنة معلّقة لدى زحل: العميل لا يرد');
+  await hold.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/zuhal-stuck.png', animations: 'disabled' });
+});
+test('Al Basha order shows its own status and reference and offers no status change', async ({
+  page,
+}) => {
+  const api = await setup(page, 'ManagementEmployee', true);
+  Reflect.deleteProperty(api.state.order, 'oliveryOrderId');
+  Object.assign(api.state.order, {
+    status: 'Confirmed',
+    deliveryType: 'AlBasha',
+    alBashaStatus: 'قيد التوصيل',
+    alBashaReference: 'BSH-55',
+  });
+  await refreshDetails(page);
+  await expect(page.getByText('متابعة الشحنة · الباشا', { exact: true })).toBeVisible();
+  await expect(page.getByText('مرجع الشحنة: BSH-55', { exact: true })).toBeVisible();
+  await expect(page.getByText('حالة الباشا', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'تحديث حالة زحل', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
+  await expect(page.getByTestId('management-status-sheet').getByRole('radio')).toHaveCount(0);
+  expect(api.writes).toHaveLength(0);
 });

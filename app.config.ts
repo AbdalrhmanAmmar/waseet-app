@@ -3,7 +3,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: config.name ?? 'الوسيط الذكي',
   slug: config.slug ?? 'waseet',
-  plugins: [...(config.plugins ?? []), 'expo-video'],
+  plugins: [...(config.plugins ?? []), 'expo-video', './plugins/withOptionalAndroidFeatures'],
   android: {
     ...config.android,
     ...(process.env.GOOGLE_SERVICES_JSON

@@ -15,18 +15,20 @@ import { useAppDispatch } from '@/hooks/shared/use-store';
 import { GetUserProfile } from '@/store/slices/auth';
 import { useHomeActivityQuery, homeApi } from '@/api/shared/home';
 import { useOrdersQuery, ordersApi } from '@/api/shared/orders';
-import { periodBounds } from '@/domain/home-orders';
+import { periodLabel, periodWindow, type HomePeriod } from '@/domain/home-orders';
 import { palette as p } from '@/theme/tokens';
 import type { ScreenProps } from '@/navigation/use-screen-props';
 export default function HomeScreen({ navigation }: ScreenProps) {
   const router = useRouter();
   const { userData, role } = useSession();
   const dispatch = useAppDispatch();
-  const [days, setDays] = useState<7 | 30>(7);
-  const [bounds, setBounds] = useState(() => periodBounds(7));
+  const [period, setPeriod] = useState<HomePeriod>({ kind: 'days', days: 7 });
+  // A rolling window moves with the clock; an explicit range stays where the user put it.
+  const [bounds, setBounds] = useState(() => periodWindow({ kind: 'days', days: 7 }));
+  const days = bounds.days;
   const [refreshing, setRefreshing] = useState(false);
   const userId = String(userData?.userId ?? '');
-  const activityArgs = { userId, ...bounds, days };
+  const activityArgs = { userId, ...bounds };
   const activity = useHomeActivityQuery(activityArgs, {
     skip: !userData,
     refetchOnMountOrArgChange: 30,
@@ -37,12 +39,12 @@ export default function HomeScreen({ navigation }: ScreenProps) {
   );
   const refreshOrders = useCallback(async () => {
     if (!userId) return;
-    const next = periodBounds(days);
+    const next = periodWindow(period);
     setBounds(next);
     await Promise.all([
       dispatch(
         homeApi.endpoints.homeActivity.initiate(
-          { userId, ...next, days },
+          { userId, ...next },
           { subscribe: false, forceRefetch: true },
         ),
       ),
@@ -53,17 +55,17 @@ export default function HomeScreen({ navigation }: ScreenProps) {
         ),
       ),
     ]);
-  }, [dispatch, days, userId]);
+  }, [dispatch, period, userId]);
   useFocusEffect(
     useCallback(() => {
-      setBounds(periodBounds(days));
+      setBounds(periodWindow(period));
       let previous = AppState.currentState;
       const listener = AppState.addEventListener('change', (next) => {
         if (next === 'active' && previous !== 'active') void refreshOrders();
         previous = next;
       });
       return () => listener.remove();
-    }, [days, refreshOrders]),
+    }, [period, refreshOrders]),
   );
   const refresh = async () => {
     if (refreshing) return;
@@ -148,20 +150,21 @@ export default function HomeScreen({ navigation }: ScreenProps) {
           />
         </View>
         <OrderCounters
-          days={days}
+          periodLabel={periodLabel(period)}
           orders={activity.error ? undefined : activity.currentData}
           loading={activity.isFetching}
           onOpenOrder={(order) => navigation.navigate('OrderDetails', { orderId: order.orderId })}
         />
         <OrderActivity
+          period={period}
           days={days}
           from={bounds.from}
           data={activity.currentData}
           busy={activity.isFetching}
           error={!!activity.error}
-          onDays={(value) => {
-            setDays(value);
-            setBounds(periodBounds(value));
+          onPeriod={(value) => {
+            setPeriod(value);
+            setBounds(periodWindow(value));
           }}
           onRetry={() => void refreshOrders()}
         />

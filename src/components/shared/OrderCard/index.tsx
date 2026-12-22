@@ -9,10 +9,13 @@ export default function OrderCard({
   order,
   onPress,
   mode = 'unknown',
+  creator,
 }: {
   order: Order;
   onPress: () => void;
   mode?: DeliveryMode;
+  /** Who created the order inside the merchant account ("أنت", an employee's name…). */
+  creator?: string | null;
 }) {
   return (
     <Pressable
@@ -28,6 +31,11 @@ export default function OrderCard({
         <View style={{ flex: 1 }}>
           <Text style={s.title}>طلب #{order.orderId}</Text>
           <Text style={s.customer}>{order.customerName || 'تفاصيل العميل'}</Text>
+          {!!creator && (
+            <Text testID={`order-creator-${order.orderId}`} style={s.creator}>
+              أنشأه: {creator}
+            </Text>
+          )}
         </View>
         <Icon name="chevron-left" size={20} color={p.muted} />
       </View>
@@ -64,6 +72,7 @@ const s = StyleSheet.create({
   },
   title: { fontFamily: t.bold, fontSize: 17 },
   customer: { fontSize: 13, color: p.muted },
+  creator: { fontSize: 12, color: p.primary, fontFamily: t.medium },
   bottom: {
     flexDirection: 'row-reverse',
     justifyContent: 'space-between',

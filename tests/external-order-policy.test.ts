@@ -116,13 +116,21 @@ test('external edit window uses local status OR raw waiting, never filtered deli
       {
         ...o,
         status: 'Printed Confirmed',
-        oliveryStatus: 'waiting_printed',
+        oliveryStatus: 'picked_up',
         deliveryStatus: 'waiting',
       },
       actor,
       'external',
     ),
     false,
+  );
+  // Management may still edit while Zuhal is at waiting_printed (بالانتظار مطبوع).
+  assert.ok(
+    canEditExternal(
+      { ...o, status: 'Printed Confirmed', oliveryStatus: 'waiting_printed' },
+      actor,
+      'external',
+    ),
   );
   assert.equal(canEditExternal(o, { role: 'Merchant', userId: 7 }, 'external'), false);
 });

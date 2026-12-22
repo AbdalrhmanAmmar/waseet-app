@@ -14,7 +14,7 @@
       "environment": "preview",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://smart-broker-bcd9bzfvagd5f8dx.westus-01.azurewebsites.net/api/"
+        "EXPO_PUBLIC_API_URL": "https://waseet-backend-hue2e5apaygdc3hp.westus2-01.azurewebsites.net/api/"
       },
       "android": {
         "buildType": "apk"
@@ -26,10 +26,17 @@
       "environment": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://smart-broker-bcd9bzfvagd5f8dx.westus-01.azurewebsites.net/api/"
+        "EXPO_PUBLIC_API_URL": "https://waseet-backend-hue2e5apaygdc3hp.westus2-01.azurewebsites.net/api/"
       },
       "android": {
         "buildType": "app-bundle"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6815175324"
       }
     }
   }

@@ -50,34 +50,56 @@ test('order issues normalize dashboard fields and sort newest first', () => {
   assert.equal(issueStatusPresentation(issues[0].status).label, 'تم الحل');
 });
 
-test('issue creation follows the delivered tracking source used by the dashboard', () => {
-  assert.equal(orderIssueEligibility(order, 'internal').allowed, true);
+test('internal issues follow the order status, not the filtered delivery status', () => {
+  // The real shape of a closed internal order: Completed with an empty DeliveryStatus.
+  const completed = { ...order, status: 'Completed', deliveryStatus: null };
+  assert.equal(orderIssueEligibility(completed, 'internal').allowed, true);
   assert.equal(
     orderIssueEligibility(
-      { ...order, deliveryStatus: 'In Progress', oliveryStatus: 'delivered' },
+      { ...order, status: 'Delivered', deliveryStatus: 'Delivered' },
       'internal',
-    ).allowed,
-    false,
-  );
-  assert.equal(
-    orderIssueEligibility(
-      { ...order, deliveryStatus: 'Assigned', oliveryStatus: ' delivered ' },
-      'external',
     ).allowed,
     true,
   );
+  for (const status of [
+    'Processing',
+    'Confirmed',
+    'Out for Delivery',
+    'Cancelled',
+    'Completed_return',
+  ]) {
+    const blocked = orderIssueEligibility(
+      { ...order, status, deliveryStatus: 'Delivered', oliveryStatus: 'delivered' },
+      'internal',
+    );
+    assert.equal(blocked.allowed, false, status);
+    assert.match(blocked.reason ?? '', /حالة الطلب.*مكتمل/);
+  }
   assert.equal(orderIssueEligibility(order, 'unknown').allowed, false);
 });
 
-test('completed orders stay eligible for issues on both tracking sources', () => {
-  assert.equal(orderIssueEligibility({ ...order, deliveryStatus: 'Completed' }, 'internal').allowed, true);
-  assert.equal(
-    orderIssueEligibility({ ...order, deliveryStatus: 'Assigned', oliveryStatus: 'completed' }, 'external').allowed,
-    true,
-  );
-  const blocked = orderIssueEligibility({ ...order, deliveryStatus: 'Out for Delivery' }, 'internal');
-  assert.equal(blocked.allowed, false);
-  assert.match(blocked.reason ?? '', /مكتمل/);
+test('Zuhal orders follow Zuhal: delivered or completed there opens issues', () => {
+  const shipped = { ...order, status: 'Printed Confirmed', deliveryStatus: null };
+  for (const oliveryStatus of ['delivered', ' delivered ', 'تم التسليم', 'completed', 'مكتمل'])
+    assert.equal(
+      orderIssueEligibility({ ...shipped, oliveryStatus }, 'external').allowed,
+      true,
+      oliveryStatus,
+    );
+  for (const oliveryStatus of ['picked_up', 'rejected', 'paid'])
+    assert.equal(
+      orderIssueEligibility({ ...shipped, oliveryStatus }, 'external').allowed,
+      false,
+      oliveryStatus,
+    );
+  const unknown = orderIssueEligibility({ ...shipped, oliveryStatus: null }, 'external');
+  assert.match(unknown.reason ?? '', /حالة زحل غير متاحة/);
+});
+
+test('Al Basha orders follow the local status only', () => {
+  const basha = { ...order, deliveryCarrier: 'albasha' as const, oliveryStatus: 'delivered' };
+  assert.equal(orderIssueEligibility({ ...basha, status: 'Confirmed' }, 'external').allowed, false);
+  assert.equal(orderIssueEligibility({ ...basha, status: 'Delivered' }, 'external').allowed, true);
 });
 
 test('issue Zod schemas and server resolve permission match the dashboard', () => {

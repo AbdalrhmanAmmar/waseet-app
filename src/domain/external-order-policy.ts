@@ -2,7 +2,8 @@ import type { Order } from '@/types/models';
 import { oliveryTitleCode } from './olivery-status';
 import type { DeliveryMode } from './order-workflow';
 import { normalizeStatus } from './order-workflow';
-import { isManagement, type OrderActor } from './internal-order-policy';
+import { isManagement, reopensOrder, REOPEN_COPY, type OrderActor } from './internal-order-policy';
+import { isAlBashaOrder } from './order-carrier';
 import { EXTERNAL_DELIVERY_STATUSES } from './order-status-presentation';
 export const hasReference = (v: unknown) =>
   typeof v === 'number'
@@ -40,9 +41,13 @@ export function externalTargets(
 ) {
   if (mode !== 'external' || !actorActive(actor) || normalizeStatus(o.orderType) === 'return')
     return [];
+  // Al Basha manages its own orders: no local status change is offered.
+  if (isAlBashaOrder(o)) return [];
   const management = isManagement(actor),
     status = normalizeStatus(o.status);
   const targets: string[] = [];
+  // Reopening: a cancelled Zuhal shipment is not resumed; the next Confirm creates a new one.
+  if (status === 'cancelled' && management) targets.push('Processing');
   if (status === 'processing' && management) targets.push('Confirmed', 'Stuck');
   if (
     status === 'stuck' &&
@@ -69,7 +74,8 @@ export function externalTargets(
 }
 export function externalActionReason(o: Order, target: string) {
   const key = normalizeStatus(target);
-  if (key === 'confirmed' && hasShipment(o))
+  // A shipment already cancelled at Zuhal is closed there, so a reopened order may be confirmed again.
+  if (key === 'confirmed' && hasShipment(o) && shipmentCode(o.oliveryStatus) !== 'canceled')
     return 'توجد شحنة مرتبطة بالفعل؛ حدّث التفاصيل قبل محاولة التأكيد.';
   if (key === 'printedconfirmed' && !hasReference(o.oliverySequence))
     return 'رقم تسلسل الشحنة غير متاح؛ حدّث التفاصيل قبل اعتماد الطباعة.';
@@ -77,19 +83,25 @@ export function externalActionReason(o: Order, target: string) {
     return 'رقم تسلسل الشحنة غير متاح؛ حدّث التفاصيل قبل إكمال المرتجع.';
   return null;
 }
-// "When Order Details Can Be Modified" — external orders, the same window for every role:
-// never In_Company; otherwise Processing/Stuck/Confirmed OR raw Olivery waiting/printing_waiting.
-export const externalEditWindowOpen = (o: Order) =>
+// "When Order Details Can Be Modified" — external orders: never In_Company; otherwise
+// Processing/Stuck/Confirmed OR Zuhal still before pickup (waiting / printing_waiting).
+// Management may also edit while Zuhal is at waiting_printed (بالانتظار مطبوع).
+export const externalEditWindowOpen = (o: Order, management = false) =>
   !inCompany(o) &&
   (['processing', 'stuck', 'confirmed'].includes(normalizeStatus(o.status)) ||
-    ['waiting', 'printing_waiting'].includes(shipmentCode(o.oliveryStatus)));
+    ['waiting', 'printing_waiting', ...(management ? ['waiting_printed'] : [])].includes(
+      shipmentCode(o.oliveryStatus),
+    ));
 export function canEditExternal(
   o: Order,
   actor: OrderActor | null | undefined,
   mode: DeliveryMode,
 ) {
   return (
-    mode === 'external' && actorActive(actor) && isManagement(actor) && externalEditWindowOpen(o)
+    mode === 'external' &&
+    actorActive(actor) &&
+    isManagement(actor) &&
+    externalEditWindowOpen(o, true)
   );
 }
 export const externalActionCopy: Record<string, { label: string; effect: string }> = {
@@ -121,6 +133,13 @@ export const externalActionCopy: Record<string, { label: string; effect: string 
 };
 export function externalActionFor(o: Order, target: string) {
   const key = normalizeStatus(target);
+  if (reopensOrder(o.status, target))
+    return {
+      label: REOPEN_COPY.label,
+      effect: hasShipment(o)
+        ? 'يعود الطلب الملغي إلى «قيد المعالجة». شحنته السابقة في زحل ملغاة ولا تُستأنف؛ عند تأكيد الطلب مجددًا تُنشأ له شحنة جديدة. لا يتغير المخزون ولا الأرصدة.'
+        : 'يعود الطلب الملغي إلى «قيد المعالجة» ويمكن تأكيده وإرساله إلى زحل. لا يتغير المخزون ولا الأرصدة.',
+    };
   if (key !== 'completedreturned') return externalActionCopy[key];
   const source = shipmentCode(o.oliveryStatus);
   return {
@@ -145,6 +164,7 @@ export function externalReturnAccessReason(
   if (!actorActive(actor) || !isManagement(actor)) return 'معالجة المرتجع متاحة للإداري فقط.';
   if (mode !== 'external' || normalizeStatus(o.orderType) === 'return')
     return 'تتم المعالجة على الطلب الخارجي الأصلي.';
+  if (isAlBashaOrder(o)) return 'معالجة المرتجع من هنا خاصة بشحنات زحل، وهذا الطلب مع الباشا.';
   if (!hasReference(o.oliveryOrderId))
     return 'معرف شحنة زحل غير متوفر. حدّث بيانات الطلب قبل المعالجة.';
   return null;
@@ -224,3 +244,6 @@ export const externalReturnSnapshot = (o: Order) =>
 // A cancelled shipment still waiting for its return close-out needs follow-up.
 export const externalTerminal = (o: Pick<Order, 'status' | 'oliveryStatus'>) =>
   normalizeStatus(o.status) === 'cancelled' && !awaitingReturnCompletion(o);
+/** Nothing left for this actor to do: terminal, and no action (such as reopening) is offered. */
+export const externalClosedFor = (o: Order, actor: OrderActor | null | undefined) =>
+  externalTerminal(o) && externalTargets(o, actor, 'external').length === 0;

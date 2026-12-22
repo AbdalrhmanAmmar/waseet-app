@@ -2,7 +2,7 @@
   "expo": {
     "name": "الوسيط الذكي",
     "slug": "waseet",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/app-icon.png",
     "scheme": "waseet",
@@ -18,7 +18,7 @@
         ],
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "5"
+      "buildNumber": "10"
     },
     "android": {
       "predictiveBackGestureEnabled": false,
@@ -28,7 +28,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png",
         "backgroundColor": "#F8FAF7"
       },
-      "versionCode": 8
+      "versionCode": 12
     },
     "web": {
       "output": "single",

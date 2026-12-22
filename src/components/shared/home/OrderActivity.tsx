@@ -4,27 +4,34 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import Text from '../CustomText';
 import { Button } from '../ui';
 import { s } from './styles';
-import { dailyOrders } from '@/domain/home-orders';
+import { dailyOrders, periodLabel, type HomePeriod } from '@/domain/home-orders';
+import { DateRangeSheet } from '../DateRangeSheet';
 import type { Order } from '@/types/models';
 import { palette as p } from '@/theme/tokens';
 export function OrderActivity({
+  period,
   days,
   from,
   data,
   busy,
   error,
-  onDays,
+  onPeriod,
   onRetry,
 }: {
+  period: HomePeriod;
   days: number;
   from: string;
   data?: Order[];
   busy: boolean;
   error: boolean;
-  onDays: (value: 7 | 30) => void;
+  onPeriod: (value: HomePeriod) => void;
   onRetry: () => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const custom = period.kind === 'range';
+  // Bars need room: longer periods scroll horizontally.
+  const wide = days > 10;
   const buckets = useMemo(() => (data ? dailyOrders(data, from, days) : []), [data, from, days]);
   const max = Math.max(1, ...buckets.map((row) => row.count));
   const active = buckets.find((row) => row.key === selected);
@@ -33,23 +40,40 @@ export function OrderActivity({
       <View style={[s.row, { flexWrap: 'wrap' }]}>
         <Text style={s.title}>حركة الطلبات</Text>
         <View style={s.segmented}>
-          {([7, 30] as const).map((value) => (
-            <Pressable
-              key={value}
-              accessibilityRole="button"
-              accessibilityLabel={`آخر ${value} أيام`}
-              accessibilityState={{ selected: value === days }}
-              onPress={() => {
-                setSelected(null);
-                onDays(value);
-              }}
-              style={[s.segment, value === days && { backgroundColor: p.primary }]}
-            >
-              <Text style={{ color: value === days ? '#fff' : p.muted, fontSize: 12 }}>
-                {value === 7 ? '7 أيام' : '30 يومًا'}
-              </Text>
-            </Pressable>
-          ))}
+          {([7, 30] as const).map((value) => {
+            const active = !custom && value === days;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityLabel={`آخر ${value} أيام`}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  setSelected(null);
+                  onPeriod({ kind: 'days', days: value });
+                }}
+                style={[s.segment, active && { backgroundColor: p.primary }]}
+              >
+                <Text style={{ color: active ? '#fff' : p.muted, fontSize: 12 }}>
+                  {value === 7 ? '7 أيام' : '30 يومًا'}
+                </Text>
+              </Pressable>
+            );
+          })}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="اختيار فترة من تاريخ إلى تاريخ"
+            accessibilityState={{ selected: custom }}
+            onPress={() => setPicking(true)}
+            style={[
+              s.segment,
+              { flexDirection: 'row-reverse', gap: 4 },
+              custom && { backgroundColor: p.primary },
+            ]}
+          >
+            <Icon name="calendar-range" size={15} color={custom ? '#fff' : p.muted} />
+            <Text style={{ color: custom ? '#fff' : p.muted, fontSize: 12 }}>من – إلى</Text>
+          </Pressable>
         </View>
       </View>
       {busy ? (
@@ -74,14 +98,16 @@ export function OrderActivity({
             <Text style={s.statNumber} testID="period-total">
               {data.length} طلبًا
             </Text>
-            <Text style={s.caption}>خلال آخر {days} أيام · حسب تاريخ الإنشاء</Text>
+            <Text style={s.caption} testID="period-label">
+              {periodLabel(period)} · حسب تاريخ الإنشاء
+            </Text>
           </View>
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={days === 30}
+            showsHorizontalScrollIndicator={wide}
             contentContainerStyle={{ flexGrow: 1 }}
           >
-            <View style={{ flex: 1, minWidth: days === 30 ? 1040 : 0 }}>
+            <View style={{ flex: 1, minWidth: wide ? days * 35 : 0 }}>
               <View style={s.chart}>
                 {buckets.map((row, index) => (
                   <Pressable
@@ -126,12 +152,25 @@ export function OrderActivity({
           <Text style={s.caption} accessibilityLiveRegion="polite">
             {active
               ? `${active.date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })} · ${active.count} طلب`
-              : days === 30
+              : wide
                 ? 'اسحب الرسم أفقيًا، واضغط على اليوم لعرض تفاصيله'
                 : 'اضغط على اليوم لعرض عدد الطلبات'}
           </Text>
         </>
       ) : null}
+      {picking && (
+        <DateRangeSheet
+          from={custom ? period.from : undefined}
+          to={custom ? period.to : undefined}
+          title="فترة ملخص الطلبات"
+          onClose={() => setPicking(false)}
+          onApply={(start, end) => {
+            setPicking(false);
+            setSelected(null);
+            onPeriod({ kind: 'range', from: start, to: end });
+          }}
+        />
+      )}
     </View>
   );
 }

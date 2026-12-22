@@ -10,6 +10,7 @@ import {
   internalTargets,
   internalRequiresNote,
   reversesRefusal,
+  reopensOrder,
   type OrderActor,
 } from '@/domain/internal-order-policy';
 import type { AxiosRequestConfig } from 'axios';
@@ -90,7 +91,9 @@ export async function guardedStatusChange(
       return fail(
         reversesRefusal(current.status, input.status)
           ? 'اكتب سبب تغيير حالة الطلب المرفوض قبل الحفظ.'
-          : 'اكتب ملاحظة التعثر أو الحل قبل الحفظ.',
+          : reopensOrder(current.status, input.status)
+            ? 'اكتب سبب إعادة فتح الطلب قبل الحفظ.'
+            : 'اكتب ملاحظة التعثر أو الحل قبل الحفظ.',
       );
     if ((input.notes?.trim().length ?? 0) > 500) return fail('الملاحظة لا تتجاوز 500 حرف.');
     submitted = true;

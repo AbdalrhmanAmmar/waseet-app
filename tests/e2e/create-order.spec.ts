@@ -274,8 +274,8 @@ test('internal phone preserves format, external switch validates, second phone u
   await page.getByRole('button', { name: 'تأكيد وإنشاء الطلب', exact: true }).click();
   await expect(page.getByText('تم إنشاء الطلب بنجاح', { exact: true })).toBeVisible();
   expect(state.posts[0].customerMobile).toBe('+20 (100) 123-4567');
-  expect(state.posts[0].second_customer_phone).toBe('أي قيمة / 123');
-  expect(state.posts[0]).not.toHaveProperty('secondCustomerPhone');
+  expect(state.posts[0].secondCustomerPhone).toBe('أي قيمة / 123');
+  expect(state.posts[0]).not.toHaveProperty('second_customer_phone');
 });
 
 test('order note is typed, counted, reviewed and sent as note', async ({ page }) => {

@@ -46,13 +46,21 @@ async function setup(page: Page, role = 'Merchant') {
       const status = url.searchParams.get('Status');
       if (from) {
         if (state.failActivity) return route.fulfill({ status: 503, json: { message: 'offline' } });
+        // Spread the orders over the requested period, whatever its length.
+        const span = Math.max(
+          1,
+          Math.round(
+            (new Date(url.searchParams.get('ToDate')!).getTime() - new Date(from).getTime()) /
+              86400000,
+          ),
+        );
         const records = Array.from({ length: state.empty ? 0 : 28 }, (_, i) => ({
           orderId: 1000 + i,
           customerName: 'عميل',
           orderType: 'Normal',
           ...OUTCOME_ROWS[i % OUTCOME_ROWS.length],
           createdAt: new Date(
-            new Date(from).getTime() + (i % 7) * 86400000 + 3600000,
+            new Date(from).getTime() + (i % Math.min(7, span)) * 86400000 + 3600000,
           ).toISOString(),
         }));
         const pageNumber = Number(url.searchParams.get('page'));
@@ -176,7 +184,10 @@ test('home charts load all pages, switch periods, show exact counts and open ord
   for (const [title, count] of [
     ['إجمالي الطلبات', 28],
     ['قيد المعالجة', 4],
-    ['تم التسليم', 8],
+    ['المؤكد', 0],
+    ['جاري التوصيل', 2],
+    ['تم التسليم', 4],
+    ['المكتمل', 4],
     ['مرفوض', 4],
     ['عالق', 2],
     ['ملغي', 4],
@@ -188,10 +199,12 @@ test('home charts load all pages, switch periods, show exact counts and open ord
   expect(state.calls.some((path) => path.includes('page=2'))).toBe(true);
   // Counters come from the fully loaded period, never from Order.Status-only server filters.
   expect(state.calls.some((path) => path.includes('Status='))).toBe(false);
-  await page.getByRole('button', { name: 'تم التسليم: 8', exact: true }).click();
+  // A counter with nothing in it cannot be opened.
+  await expect(page.getByRole('button', { name: 'المؤكد: 0', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'تم التسليم: 4', exact: true }).click();
   const sheet = page.getByTestId('outcome-sheet');
-  await expect(sheet.getByRole('button', { name: /^فتح طلب #/ })).toHaveCount(8);
-  await expect(sheet.getByText('تم التسليم', { exact: true })).toHaveCount(8);
+  await expect(sheet.getByRole('button', { name: /^فتح طلب #/ })).toHaveCount(4);
+  await expect(sheet.getByText('تم التسليم', { exact: true })).toHaveCount(4);
   await page.screenshot({ path: 'test-results/home-delivered-sheet.png', animations: 'disabled' });
   await page.getByRole('button', { name: 'إغلاق قائمة الطلبات', exact: true }).click();
   await expect(sheet).toHaveCount(0);
@@ -264,4 +277,39 @@ test('sales home at 320px has no wallet and supports empty activity and new orde
   });
   await page.getByRole('button', { name: 'إنشاء طلب جديد', exact: true }).click();
   await expect(page).toHaveURL(/\/sales-employee\/create-order/);
+});
+
+test('summary and chart follow a custom from–to period', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 1400 });
+  const state = await setup(page);
+  const key = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = new Date();
+  const start = new Date(today);
+  start.setDate(start.getDate() - 2);
+  const otherMonth = start.getMonth() !== today.getMonth();
+  await page.getByRole('button', { name: 'اختيار فترة من تاريخ إلى تاريخ', exact: true }).click();
+  const sheet = page.getByTestId('date-range-sheet');
+  await expect(sheet.getByRole('button', { name: 'تطبيق الفترة', exact: true })).toBeDisabled();
+  if (otherMonth) await sheet.getByRole('button', { name: 'الشهر السابق', exact: true }).click();
+  await sheet.getByTestId(`day-${key(start)}`).click();
+  if (otherMonth) await sheet.getByRole('button', { name: 'الشهر التالي', exact: true }).click();
+  await sheet.getByTestId(`day-${key(today)}`).click();
+  await expect(sheet.getByText(/3 يومًا/)).toBeVisible();
+  await page.screenshot({ path: 'test-results/home-date-range.png', animations: 'disabled' });
+  await sheet.getByRole('button', { name: 'تطبيق الفترة', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId('period-total')).toHaveText('28 طلبًا');
+  await expect(page.getByTestId('period-label')).toContainText('من ');
+  await expect(page.getByRole('button', { name: 'إجمالي الطلبات: 28', exact: true })).toBeVisible();
+  // The API was asked for exactly the chosen days (local start of the first, end of the last).
+  const asked = state.calls
+    .filter((path) => path.includes('FromDate'))
+    .map((path) => new URLSearchParams(path.split('?')[1]));
+  const last = asked[asked.length - 1];
+  expect(key(new Date(last.get('FromDate')!))).toBe(key(start));
+  expect(key(new Date(last.get('ToDate')!))).toBe(key(today));
+  // Back to a rolling window.
+  await page.getByRole('button', { name: 'آخر 7 أيام', exact: true }).click();
+  await expect(page.getByTestId('period-label')).toContainText('آخر 7 أيام');
 });

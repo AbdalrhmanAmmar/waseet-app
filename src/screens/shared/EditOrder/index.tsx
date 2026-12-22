@@ -22,6 +22,7 @@ import Header from '@/components/shared/HeaderComponent';
 import Text from '@/components/shared/CustomText';
 import { Button, Card, ui } from '@/components/shared/ui';
 import { Field } from '@/components/shared/order-create/Field';
+import { ORDER_NOTE_MAX } from '@/domain/order-draft';
 import { ChoiceSheet } from '@/components/shared/order-create/ChoiceSheet';
 import { s } from '@/components/shared/order-create/styles';
 import { AsyncState } from '@/components/shared/AsyncState';
@@ -43,6 +44,7 @@ const values = (order: Order) => ({
   secondCustomerPhone: order.secondCustomerPhone ?? '',
   customerArea: order.customerArea ?? '',
   customerAddress: order.customerAddress ?? '',
+  note: order.note ?? '',
 });
 export default function EditOrderRoute() {
   const props = useScreenProps();
@@ -143,6 +145,8 @@ function OrderEditor({
     customerMobile: form.customerMobile.trim(),
     secondCustomerPhone: form.secondCustomerPhone.trim(),
     customerAddress: form.customerAddress.trim(),
+    // Always sent, like the dashboard: an empty string clears the note.
+    note: form.note.trim(),
     items: rows.map((r) => ({
       productCode: Number(normalizeNumber(r.code)),
       quantity: Number(normalizeNumber(r.quantity)),
@@ -258,6 +262,23 @@ function OrderEditor({
                 value={form.customerAddress}
                 onChangeText={(v) => change('customerAddress', v)}
               />
+              <View style={{ gap: 4 }}>
+                <Field
+                  label="ملاحظة الطلب (اختياري)"
+                  multiline
+                  maxLength={ORDER_NOTE_MAX}
+                  placeholder="مثال: الاتصال بالعميل قبل الوصول أو تفاصيل تساعد في التوصيل"
+                  value={form.note}
+                  onChangeText={(v) => change('note', v)}
+                  style={{ minHeight: 96, textAlignVertical: 'top' }}
+                />
+                <Text
+                  accessibilityLabel={`عدد أحرف الملاحظة ${form.note.length} من ${ORDER_NOTE_MAX}`}
+                  style={[ui.caption, { textAlign: 'left' }]}
+                >
+                  {form.note.length}/{ORDER_NOTE_MAX}
+                </Text>
+              </View>
             </Card>
             <Card>
               <Text style={ui.title}>منتجات الطلب</Text>
@@ -420,13 +441,14 @@ function OrderEditor({
                               secondCustomerPhone: 'الهاتف الإضافي',
                               customerArea: 'منطقة التوصيل',
                               customerAddress: 'العنوان',
+                              note: 'ملاحظة الطلب',
                             }[key]
                           }
                         </Text>
                         {initial[key] !== form[key] && (
                           <Text style={ui.caption}>قبل: {initial[key] || 'غير محدد'}</Text>
                         )}
-                        <Text>{form[key]}</Text>
+                        <Text>{form[key] || (key === 'note' ? 'بدون ملاحظة' : '')}</Text>
                       </View>
                     ))}
                     <Text style={ui.title}>قائمة المنتجات بعد التعديل</Text>

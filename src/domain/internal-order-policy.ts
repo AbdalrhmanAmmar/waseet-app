@@ -17,7 +17,8 @@ const normal: Record<string, string[]> = {
   postponed: ['Out for Delivery', 'Cancelled'],
   stuck: ['Processing', 'Cancelled'],
   delivered: ['Completed'],
-  cancelled: ['Completed_return'],
+  // Management may reopen a cancelled order instead of closing it as a return.
+  cancelled: ['Processing', 'Completed_return'],
   // Customer took it after all, or management cancels it; both refund a deducted delivery fee.
   refusedondelivery: ['Delivered', 'Cancelled', 'Completed_return'],
 };
@@ -115,7 +116,8 @@ export const internalActionCopy: Record<
       | 'truck-outline'
       | 'pause-circle-outline'
       | 'close-circle-outline'
-      | 'package-variant-closed';
+      | 'package-variant-closed'
+      | 'restore';
   }
 > = {
   confirmed: {
@@ -206,8 +208,18 @@ const fromRefused: Record<string, InternalActionCopy> = {
     icon: 'close-circle-outline',
   },
 };
+export const REOPEN_COPY = {
+  label: 'إعادة فتح الطلب',
+  effect:
+    'يعود الطلب الملغي إلى «قيد المعالجة» ليُتابَع من جديد. لا يتغير المخزون ولا الأرصدة بإعادة الفتح، وتُحفظ ملاحظتك في سجل الطلب.',
+  icon: 'restore' as const,
+};
+/** Cancelled → Processing: management brings a cancelled order back to life. */
+export const reopensOrder = (from: string, to: string) =>
+  normalizeStatus(from) === 'cancelled' && normalizeStatus(to) === 'processing';
 export function internalActionFor(from: string, to: string): InternalActionCopy | undefined {
   const target = normalizeStatus(to);
+  if (reopensOrder(from, to)) return REOPEN_COPY;
   return (
     (normalizeStatus(from) === 'refusedondelivery' ? fromRefused[target] : undefined) ??
     internalActionCopy[target]
@@ -220,6 +232,7 @@ export function internalRequiresNote(from: string, to: string) {
   return (
     normalizeStatus(to) === 'stuck' ||
     (normalizeStatus(from) === 'stuck' && normalizeStatus(to) === 'processing') ||
-    reversesRefusal(from, to)
+    reversesRefusal(from, to) ||
+    reopensOrder(from, to)
   );
 }

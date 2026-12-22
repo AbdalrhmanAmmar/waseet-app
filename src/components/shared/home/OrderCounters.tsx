@@ -34,11 +34,35 @@ const PRIMARY: Counter[] = [
     tint: '#FFF3DD',
   },
   {
+    key: 'confirmed',
+    title: 'المؤكد',
+    icon: 'clipboard-check-outline',
+    color: '#2F6FA8',
+    tint: '#ECF3FE',
+  },
+];
+// The delivery journey, in order: on the road, handed over, closed.
+const JOURNEY: Counter[] = [
+  {
+    key: 'shipping',
+    title: 'جاري التوصيل',
+    icon: 'truck-fast-outline',
+    color: '#2F6FA8',
+    tint: '#ECF3FE',
+  },
+  {
     key: 'delivered',
     title: 'تم التسليم',
     icon: 'check-circle-outline',
     color: p.primary,
     tint: '#E2F6EC',
+  },
+  {
+    key: 'completed',
+    title: 'المكتمل',
+    icon: 'check-all',
+    color: '#0F5E4B',
+    tint: '#DDF0E7',
   },
 ];
 const SECONDARY: Counter[] = [
@@ -53,15 +77,15 @@ const SECONDARY: Counter[] = [
   { key: 'cancelled', title: 'ملغي', icon: 'cancel', color: '#9A4545', tint: '#F8EDED' },
   { key: 'postponed', title: 'مؤجل', icon: 'calendar-clock', color: '#3E6E9C', tint: '#ECF3FE' },
 ];
-const ALL = [...PRIMARY, ...SECONDARY];
+const ALL = [...PRIMARY, ...JOURNEY, ...SECONDARY];
 
 export function OrderCounters({
-  days,
+  periodLabel,
   orders,
   loading,
   onOpenOrder,
 }: {
-  days: number;
+  periodLabel: string;
   orders?: Order[];
   loading: boolean;
   onOpenOrder: (order: Order) => void;
@@ -102,9 +126,12 @@ export function OrderCounters({
     <View style={{ gap: 8 }} testID="order-counters">
       <View style={s.row}>
         <Text style={s.title}>ملخص الطلبات</Text>
-        <Text style={s.caption}>{days === 7 ? 'آخر 7 أيام' : 'آخر 30 يومًا'}</Text>
+        <Text style={[s.caption, { flexShrink: 1 }]} numberOfLines={1}>
+          {periodLabel}
+        </Text>
       </View>
       <View style={s.stats}>{PRIMARY.map((counter) => tile(counter, false))}</View>
+      <View style={s.stats}>{JOURNEY.map((counter) => tile(counter, false))}</View>
       <View style={s.stats}>{SECONDARY.map((counter) => tile(counter, true))}</View>
       {!loading && !orders && (
         <Text style={s.caption}>الأعداد غير متاحة حتى يكتمل تحميل طلبات الفترة.</Text>
@@ -115,7 +142,7 @@ export function OrderCounters({
           orders={
             open === 'total' ? orders : orders.filter((order) => orderOutcome(order) === open)
           }
-          days={days}
+          periodLabel={periodLabel}
           onClose={() => setOpen(null)}
           onOpenOrder={(order) => {
             setOpen(null);
@@ -130,13 +157,13 @@ export function OrderCounters({
 function OutcomeSheet({
   counter,
   orders,
-  days,
+  periodLabel,
   onClose,
   onOpenOrder,
 }: {
   counter: Counter;
   orders: Order[];
-  days: number;
+  periodLabel: string;
   onClose: () => void;
   onOpenOrder: (order: Order) => void;
 }) {
@@ -168,9 +195,7 @@ function OutcomeSheet({
               <Text accessibilityRole="header" style={s.title}>
                 {counter.title} · {orders.length}
               </Text>
-              <Text style={s.caption}>
-                طلبات {days === 7 ? 'آخر 7 أيام' : 'آخر 30 يومًا'} حسب تاريخ الإنشاء
-              </Text>
+              <Text style={s.caption}>طلبات {periodLabel} حسب تاريخ الإنشاء</Text>
             </View>
             <Pressable
               accessibilityRole="button"
