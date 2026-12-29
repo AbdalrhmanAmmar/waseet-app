@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Order, Page } from '@/types/models';
 import { periodWindow } from '@/domain/home-orders';
+import { ALL_CREATORS, creatorQueryParams, type CreatorFilter } from '@/domain/order-creator';
 import { useSession } from './use-session';
 type QueryHook = (key: string) => {
   data?: { pages: Page<Order>[] };
@@ -16,11 +17,15 @@ export type OrderDateRange = { from: string; to: string };
 export function useOrderList(useQuery: QueryHook) {
   const { userData } = useSession();
   const [range, setRange] = useState<OrderDateRange | null>(null);
+  const [creator, setCreator] = useState<CreatorFilter>(ALL_CREATORS);
   const window = range ? periodWindow({ kind: 'range', ...range }) : null;
-  // The server filters by FromDate/ToDate, so the range is part of the cache key.
+  // The server filters by FromDate/ToDate and by the creating employee, so both are in the key.
   const result = useQuery(
-    String(userData?.userId ?? '') +
-      (window?.from && window.to ? `|${window.from}|${window.to}` : ''),
+    orderFeedKey(
+      userData?.userId,
+      window?.from && window.to ? { from: window.from, to: window.to } : null,
+      creator,
+    ),
   );
   const orders = [
     ...new Map(
@@ -34,6 +39,8 @@ export function useOrderList(useQuery: QueryHook) {
     orders,
     range,
     setRange,
+    creator,
+    setCreator,
     hasMore: result.hasNextPage,
     error: result.error,
     loading: result.isLoading,
@@ -45,4 +52,16 @@ export function useOrderList(useQuery: QueryHook) {
       if (!result.isFetching && result.hasNextPage) result.fetchNextPage();
     },
   };
+}
+
+/** "userId|from|to|creatorParams": the orderFeed query reads the filters back from this key. */
+export function orderFeedKey(
+  userId: unknown,
+  window: { from: string; to: string } | null,
+  creator: CreatorFilter = ALL_CREATORS,
+) {
+  const params = new URLSearchParams(creatorQueryParams(creator)).toString();
+  const parts = [String(userId ?? ''), window?.from ?? '', window?.to ?? '', params];
+  while (parts.length > 1 && !parts[parts.length - 1]) parts.pop();
+  return parts.join('|');
 }

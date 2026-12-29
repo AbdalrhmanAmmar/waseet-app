@@ -15,11 +15,16 @@ import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { DateRangeSheet } from '@/components/shared/DateRangeSheet';
 import { periodLabel } from '@/domain/home-orders';
 import {
+  collectCreators,
+  creatorFilterLabel,
   filterByCreator,
   isMerchantAccount,
   orderCreatorLabel,
-  type CreatorFilter,
+  type CreatorChoice,
 } from '@/domain/order-creator';
+import { CreatorFilterSheet } from '@/components/shared/orders/CreatorFilterSheet';
+import { useMerchantEmployeesQuery } from '@/api/merchant/employees';
+import { merchantAccess } from '@/domain/merchant-access';
 type Props = ScreenProps & {
   title: string;
   controller: ReturnType<typeof useOrderList>;
@@ -28,20 +33,47 @@ type Props = ScreenProps & {
 export default function OrdersScreen({ navigation, title, controller, summary }: Props) {
   const { role, userData } = useSession();
   const [search, setSearch] = useState('');
-  // Merchant accounts: the owner and each employee can separate their own orders from the rest.
+  // Merchant accounts: the owner and each employee can show one employee's orders, by name.
   const merchantAccount = isMerchantAccount(role);
-  const [creator, setCreator] = useState<CreatorFilter>('all');
+  const { creator, setCreator } = controller;
+  const [pickingCreator, setPickingCreator] = useState(false);
   const [pickingDates, setPickingDates] = useState(false);
   const range = controller.range;
   const scoped = useMemo(
     () => filterByCreator(controller.orders, creator, userData),
     [controller.orders, creator, userData],
   );
-  const creatorOptions: { value: CreatorFilter; label: string }[] = [
-    { value: 'all', label: 'الكل' },
-    { value: 'mine', label: 'طلباتي' },
-    { value: 'others', label: role === 'Merchant' ? 'طلبات الموظفين' : 'طلبات الآخرين' },
-  ];
+  // The owner reads the employee list; an employee learns colleagues' names from the orders seen.
+  const ownerId = String(userData?.userId ?? '');
+  const employees = useMerchantEmployeesQuery(ownerId, {
+    skip: !merchantAccess(userData, ownerId),
+  });
+  // Names stay in the picker after switching filters, so the next employee is one tap away.
+  const [seen, setSeen] = useState<CreatorChoice[]>([]);
+  const nextSeen = collectCreators(seen, controller.orders);
+  // Adjusting state while rendering (not in an effect); it settles once no new name appears.
+  if (
+    nextSeen.length !== seen.length ||
+    nextSeen.some((choice, index) => choice.name !== seen[index].name)
+  )
+    setSeen(nextSeen);
+  const choices = useMemo(() => {
+    const self =
+      role === 'MerchantEmployee' && userData?.userId != null
+        ? [
+            {
+              id: String(userData.userId),
+              name:
+                [userData.firstName, userData.lastName].filter(Boolean).join(' ').trim() || 'أنا',
+            },
+          ]
+        : [];
+    // Later entries win: the owner's employee list has the authoritative names.
+    return collectCreators(
+      [...self, ...seen, ...(employees.data ?? []).map(({ id, name }) => ({ id, name }))],
+      [],
+    );
+  }, [role, userData, seen, employees.data]);
   const delivery = useOrderDeliveryFilters(scoped);
   const filtered = useMemo(
     () =>
@@ -107,28 +139,39 @@ export default function OrdersScreen({ navigation, title, controller, summary }:
               )}
             </View>
             {merchantAccount && (
-              <View style={styles.creators} accessibilityRole="radiogroup">
-                {creatorOptions.map((option) => {
-                  const selected = creator === option.value;
-                  const count = filterByCreator(controller.orders, option.value, userData).length;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`${option.label} ${count}`}
-                      aria-checked={selected}
-                      onPress={() => setCreator(option.value)}
-                      style={[styles.creator, selected && styles.creatorSelected]}
-                    >
-                      <CustomText
-                        style={{ fontSize: 13, color: selected ? '#fff' : '#103E32' }}
-                        numberOfLines={1}
-                      >
-                        {option.label} · {count}
-                      </CustomText>
-                    </Pressable>
-                  );
-                })}
+              <View style={styles.dates}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`منشئ الطلب: ${creatorFilterLabel(creator, userData)}، اضغط للتغيير`}
+                  onPress={() => setPickingCreator(true)}
+                  style={[styles.dateButton, creator.kind !== 'all' && styles.dateActive]}
+                >
+                  <Icon
+                    name="account-search"
+                    size={19}
+                    color={creator.kind !== 'all' ? '#fff' : '#147D64'}
+                  />
+                  <CustomText
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 13,
+                      color: creator.kind !== 'all' ? '#fff' : '#103E32',
+                      flexShrink: 1,
+                    }}
+                  >
+                    منشئ الطلب: {creatorFilterLabel(creator, userData)}
+                  </CustomText>
+                </Pressable>
+                {creator.kind !== 'all' && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="إلغاء فلتر منشئ الطلب"
+                    onPress={() => setCreator({ kind: 'all' })}
+                    style={styles.dateClear}
+                  >
+                    <Icon name="close" size={20} color="#103E32" />
+                  </Pressable>
+                )}
               </View>
             )}
             <OrderDeliveryFilters controller={delivery} />
@@ -178,6 +221,19 @@ export default function OrdersScreen({ navigation, title, controller, summary }:
           </View>
         )}
       />
+      {pickingCreator && (
+        <CreatorFilterSheet
+          value={creator}
+          choices={choices}
+          viewer={userData}
+          loadingChoices={employees.isLoading}
+          onClose={() => setPickingCreator(false)}
+          onPick={(next) => {
+            setPickingCreator(false);
+            setCreator(next);
+          }}
+        />
+      )}
       {pickingDates && (
         <DateRangeSheet
           from={range?.from}

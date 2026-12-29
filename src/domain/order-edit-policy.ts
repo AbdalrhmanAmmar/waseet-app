@@ -11,8 +11,10 @@ import { normalizeStatus, type DeliveryMode } from './order-workflow';
 
 // Implements the "When Order Details Can Be Modified" sheet (PUT orders/{id}).
 // - ManagementEmployee: internal in any status; external within the provider window.
-// - "Any other role" = Merchant, MerchantEmployee, SalesEmployee, each on their own orders:
+// - "Any other role" = Merchant, MerchantEmployee, SalesEmployee, on the orders they may edit:
 //   internal only while Processing or Stuck; external within the same provider window.
+//   Merchant: every order of the account, employees' included. MerchantEmployee: any employee's
+//   order in the same account, not the owner's. SalesEmployee: their own orders.
 export const ORDER_EDITORS = [
   'ManagementEmployee',
   'Merchant',
@@ -23,16 +25,27 @@ export const canEditOrders = (role: unknown) =>
   (ORDER_EDITORS as readonly unknown[]).includes(role);
 const INTERNAL_OWNER_STATUSES = ['processing', 'stuck'];
 
-/** Why this actor may not edit someone else's order, or null when the order is theirs. */
+/** Why this actor may not edit someone else's order, or null when they may. */
 export function orderOwnershipReason(order: Order, actor: OrderActor): string | null {
-  // An employee-created order carries the owner merchant in userId and the employee here.
-  const employee = actor.role === 'MerchantEmployee';
-  const owner = employee ? order.createdByMerchantEmployeeId : order.userId;
-  if (!hasReference(owner))
-    // Employees share one merchant's orders, so an unknown creator is never assumed (fail closed).
-    // Merchant and sales responses may omit userId; their order lists are already scoped to them
-    // by the server, which stays the final authority on PUT.
-    return employee ? 'تعذر التحقق من منشئ الطلب. حدّث بيانات الطلب قبل التعديل.' : null;
+  if (actor.role === 'MerchantEmployee') {
+    // Employees of one merchant edit each other's orders, but never the owner's own orders.
+    // An employee-created order carries the owner merchant in userId and the employee in
+    // createdByMerchantEmployeeId; an order without that id is the owner's (fail closed).
+    if (
+      hasReference(order.userId) &&
+      hasReference(actor.ownerMerchantId) &&
+      String(order.userId) !== String(actor.ownerMerchantId)
+    )
+      return 'هذا الطلب لا يخص حساب التاجر الذي تعمل معه.';
+    if (!hasReference(order.createdByMerchantEmployeeId))
+      return 'لا يمكن تعديل طلبات صاحب الحساب؛ يمكنك تعديل طلبات الموظفين فقط.';
+    return null;
+  }
+  const owner = order.userId;
+  // Merchant and sales responses may omit userId; their order lists are already scoped to them
+  // by the server, which stays the final authority on PUT. A merchant also owns every order
+  // their employees created (those carry the merchant in userId).
+  if (!hasReference(owner)) return null;
   if (!hasReference(actor.userId) || String(owner) !== String(actor.userId))
     return actor.role === 'Merchant'
       ? 'يمكنك تعديل طلبات حسابك فقط.'

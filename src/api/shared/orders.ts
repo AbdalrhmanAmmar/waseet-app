@@ -24,15 +24,17 @@ export const ordersApi = baseApi.injectEndpoints({
         initialPageParam: 1,
         getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
       },
-      // The cache key is "userId" or "userId|fromISO|toISO" for a date-filtered list.
+      // The cache key is "userId|fromISO|toISO|creatorParams" (see orderFeedKey); trailing
+      // empty parts are dropped, so the unfiltered list is just "userId".
       query: ({ queryArg, pageParam }) => {
-        const [, from, to] = queryArg.split('|');
+        const [, from, to, creator] = queryArg.split('|');
         return {
           url: 'orders',
           params: {
             page: pageParam,
             pageSize: 20,
             ...(from && to ? { FromDate: from, ToDate: to } : {}),
+            ...Object.fromEntries(new URLSearchParams(creator ?? '')),
           },
         };
       },

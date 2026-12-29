@@ -237,10 +237,10 @@ test('external: Processing/Stuck/Confirmed OR raw waiting/printing_waiting, neve
     }
 });
 
-test('owners edit only their own orders; merchant employees are matched by creator', () => {
+test('owners edit their own orders; merchant employees edit colleagues but not the owner', () => {
   const base = { ...order, status: 'Processing' };
-  const ok = (o: Order, role: string, userId: number) =>
-    orderEditDecision(o, { role, userId }, 'internal');
+  const ok = (o: Order, role: string, userId: number, ownerMerchantId?: number) =>
+    orderEditDecision(o, { role, userId, ownerMerchantId }, 'internal');
   // Sales: userId is the sales employee.
   assert.equal(ok({ ...base, userId: 7 }, 'SalesEmployee', 7).allowed, true);
   assert.match(ok({ ...base, userId: 8 }, 'SalesEmployee', 7).reason, /أنشأتها فقط/);
@@ -248,12 +248,23 @@ test('owners edit only their own orders; merchant employees are matched by creat
   const byEmployee = { ...base, userId: 163, createdByMerchantEmployeeId: 144 };
   assert.equal(ok(byEmployee, 'Merchant', 163).allowed, true);
   assert.match(ok({ ...base, userId: 164 }, 'Merchant', 163).reason, /طلبات حسابك فقط/);
-  // Merchant employee: matched by createdByMerchantEmployeeId, never by the shared userId.
-  assert.equal(ok(byEmployee, 'MerchantEmployee', 144).allowed, true);
-  assert.match(ok(byEmployee, 'MerchantEmployee', 145).reason, /أنشأتها فقط/);
+  // Merchant employee: their own and any colleague's order in the same account.
+  assert.equal(ok(byEmployee, 'MerchantEmployee', 144, 163).allowed, true);
+  assert.equal(ok(byEmployee, 'MerchantEmployee', 145, 163).allowed, true);
+  assert.equal(ok(byEmployee, 'MerchantEmployee', 145).allowed, true);
+  // ...but never the owner's own orders, nor another merchant's.
   const byMerchant = { ...base, userId: 163, createdByMerchantEmployeeId: null };
-  assert.match(ok(byMerchant, 'MerchantEmployee', 144).reason, /تعذر التحقق من منشئ الطلب/);
-  assert.match(ok({ ...base, userId: 144 }, 'MerchantEmployee', 144).reason, /تعذر التحقق/);
+  assert.match(ok(byMerchant, 'MerchantEmployee', 144, 163).reason, /صاحب الحساب/);
+  assert.match(ok({ ...base, userId: 163 }, 'MerchantEmployee', 144).reason, /صاحب الحساب/);
+  assert.match(
+    ok({ ...byEmployee, userId: 999 }, 'MerchantEmployee', 145, 163).reason,
+    /لا يخص حساب التاجر/,
+  );
+  // Status still decides after the creator check.
+  assert.match(
+    ok({ ...byEmployee, status: 'Confirmed' }, 'MerchantEmployee', 145, 163).reason,
+    /قيد المعالجة.*عالق/,
+  );
   // Merchant and sales responses may omit userId: their lists are server-scoped already.
   assert.equal(ok(base, 'Merchant', 163).allowed, true);
   assert.equal(ok(base, 'SalesEmployee', 7).allowed, true);

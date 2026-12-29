@@ -272,8 +272,9 @@ async function expectOwnEditButton(page: Page, role: Role) {
   const button = page.getByRole('button', { name: 'تعديل الطلب', exact: true });
   if (role === 'DeliveryAgent') return expect(button).toHaveCount(0);
   if (role === 'MerchantEmployee') {
+    // No employee creator: the owner's own order, which employees may not edit.
     await expect(button).toBeDisabled();
-    return expect(page.getByText(/تعذر التحقق من منشئ الطلب/)).toBeVisible();
+    return expect(page.getByText(/لا يمكن تعديل طلبات صاحب الحساب/)).toBeVisible();
   }
   return expect(button).toBeEnabled();
 }
@@ -370,15 +371,16 @@ test('sales edits its own internal order before confirmation', async ({ page }) 
   expect(api.writes[0].method).toBe('PUT');
   expect(api.writes[0].body.customerAddress).toBe('عنوان من المبيعات');
 });
-test('merchant employee edits only orders it created', async ({ page }) => {
+test("merchant employee edits a colleague's order but not the owner's", async ({ page }) => {
   const api = await setup(page, 'MerchantEmployee');
-  Object.assign(api.state.order, { createdByMerchantEmployeeId: 8 });
-  await page.getByRole('button', { name: /^تحديث حالة (التوصيل|زحل)$/ }).click();
   await expect(page.getByRole('button', { name: 'تعديل الطلب', exact: true })).toBeDisabled();
   await expect(
-    page.getByText('يمكنك تعديل الطلبات التي أنشأتها فقط.', { exact: true }),
+    page.getByText('لا يمكن تعديل طلبات صاحب الحساب؛ يمكنك تعديل طلبات الموظفين فقط.', {
+      exact: true,
+    }),
   ).toBeVisible();
-  Object.assign(api.state.order, { createdByMerchantEmployeeId: 7 });
+  // Created by another employee (8) of the same merchant.
+  Object.assign(api.state.order, { createdByMerchantEmployeeId: 8 });
   await page.getByRole('button', { name: /^تحديث حالة (التوصيل|زحل)$/ }).click();
   await editAddress(page, 'عنوان من موظف التاجر');
   expect(api.writes.map((write) => write.method)).toEqual(['PUT']);
