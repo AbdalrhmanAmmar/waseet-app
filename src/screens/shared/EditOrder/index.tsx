@@ -11,7 +11,7 @@ import { useSession } from '@/hooks/shared/use-session';
 import { useReducedMotion } from '@/hooks/shared/use-reduced-motion';
 import { useScreenProps, type ScreenProps } from '@/navigation/use-screen-props';
 import {
-  deliveryMode,
+  areaFitsMode,
   orderVersion,
   validateOrderUpdate,
   mutationError,
@@ -172,7 +172,7 @@ function OrderEditor({
   const check = () => {
     if (!allowed || pending || detailError)
       return 'تعذر تأكيد صلاحية تعديل الطلب. حدّث التفاصيل وجهة التوصيل.';
-    if (deliveryMode(form.customerArea, mode.currentData ?? []) !== mode.mode)
+    if (!areaFitsMode(form.customerArea, mode.currentData ?? [], mode.mode, initial.customerArea))
       return 'اختر منطقة من نوع توصيل الطلب نفسه.';
     return validateOrderUpdate(input, mode.mode);
   };

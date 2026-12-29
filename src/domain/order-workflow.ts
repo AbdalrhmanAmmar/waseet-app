@@ -29,6 +29,28 @@ export function deliveryMode(area: string | undefined, areas: DeliveryArea[]): D
   if (matches.every((a) => a.isInternalDelivery === false)) return 'external';
   return 'unknown';
 }
+/**
+ * May an edit keep this area on an order of this delivery mode? The order's own area always
+ * stays valid: a Zuhal order's area is often a carrier sub-area, or a name that exists as both
+ * an internal and an external area, so the areas list cannot settle its type. A newly picked
+ * area must be one of this mode's areas (by city or Zuhal area name).
+ */
+export function areaFitsMode(
+  area: string | undefined,
+  areas: DeliveryArea[],
+  mode: DeliveryMode,
+  original?: string | null,
+) {
+  const key = normalizeArea(area);
+  if (!key || mode === 'unknown') return false;
+  if (key === normalizeArea(original)) return true;
+  return areas.some(
+    (a) =>
+      a.isInternalDelivery === (mode === 'internal') &&
+      (normalizeArea(a.city) === key ||
+        (!!a.oliveryAreaName && normalizeArea(a.oliveryAreaName) === key)),
+  );
+}
 const transitions: Record<string, readonly string[]> = {
   pending: ['processing', 'cancelled', 'stuck'],
   processing: ['confirmed', 'cancelled', 'stuck'],

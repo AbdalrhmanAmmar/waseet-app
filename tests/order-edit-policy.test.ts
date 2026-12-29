@@ -5,7 +5,7 @@ import { can } from '../src/auth/permissions';
 import { guardedOrderUpdate } from '../src/api/shared/order-guards';
 import { orderDetails } from '../src/api/normalizers';
 import { resolveDeliveryMode } from '../src/domain/order-delivery-list';
-import { orderVersion } from '../src/domain/order-workflow';
+import { areaFitsMode, orderVersion } from '../src/domain/order-workflow';
 import type { Order, OrderInput } from '../src/types/models';
 const actor = { role: 'ManagementEmployee', userId: 7 };
 const order: Order = {
@@ -327,4 +327,70 @@ test('owner edit re-checks the fresh order: confirmed or reassigned meanwhile me
   const other = await run({ ...fresh, userId: 8 });
   assert.match(String(other.result.error?.message), /أنشأتها فقط/);
   assert.equal(other.puts.length, 0);
+});
+
+test('management edits a waiting_printed Zuhal order whose area the areas list cannot type', async () => {
+  const areas = [
+    { deliveryAreaId: 1, city: 'عمان', fee: 3, isInternalDelivery: true },
+    { deliveryAreaId: 2, city: 'عمان', fee: 4, isInternalDelivery: false },
+    { deliveryAreaId: 3, city: 'إربد', fee: 5, isInternalDelivery: false },
+    { deliveryAreaId: 4, city: 'الزرقاء', fee: 2, isInternalDelivery: true },
+  ];
+  // A name listed as both internal and external, and a Zuhal sub-area missing from the list.
+  for (const area of ['عمان', 'عمان - الجبيهة']) {
+    assert.equal(areaFitsMode(area, areas, 'external', area), true, area);
+    assert.equal(areaFitsMode(` ${area} `, areas, 'external', area), true, area);
+  }
+  // A newly picked area must be one of this mode's areas.
+  assert.equal(areaFitsMode('إربد', areas, 'external', 'عمان - الجبيهة'), true);
+  assert.equal(areaFitsMode('اربد', areas, 'external', 'عمان - الجبيهة'), true);
+  assert.equal(areaFitsMode('الزرقاء', areas, 'external', 'عمان - الجبيهة'), false);
+  assert.equal(areaFitsMode('عمان', areas, 'internal', 'الزرقاء'), true);
+  assert.equal(areaFitsMode('', areas, 'external', ''), false);
+  assert.equal(areaFitsMode('عمان', areas, 'unknown', 'عمان'), false);
+
+  const fresh = {
+    orderId: 31,
+    status: 'Printed Confirmed',
+    orderType: 'Normal',
+    userId: 7,
+    deliveryMode: 'external',
+    oliveryOrderId: 900,
+    oliverySequence: 'SEQ-9',
+    oliveryStatus: 'waiting_printed',
+    customerName: 'عميل',
+    customerMobile: '0991234567',
+    customerArea: 'عمان - الجبيهة',
+    customerAddress: 'شارع الجامعة',
+    items: [],
+  };
+  const save = async (customerArea: string) => {
+    const puts: unknown[] = [];
+    const result = await guardedOrderUpdate(
+      {
+        orderId: 31,
+        input: {
+          customerName: 'عميل',
+          customerMobile: '0991234567',
+          customerArea,
+          customerAddress: 'شارع الجامعة 5',
+          items: [{ productCode: 11, quantity: 1, actualSellPriceUSD: 15, color: 'أسود' }],
+        } as OrderInput,
+        expectedVersion: orderVersion(orderDetails(fresh, 31)),
+      },
+      (args) => {
+        if (args.url === 'delivery-areas') return { data: areas };
+        if (args.method === 'PUT') puts.push(args.data);
+        return { data: fresh };
+      },
+      { role: 'ManagementEmployee', userId: 1 },
+    );
+    return { result, puts };
+  };
+  const kept = await save('عمان - الجبيهة');
+  assert.equal(kept.result.error, undefined);
+  assert.equal(kept.puts.length, 1);
+  const internalArea = await save('الزرقاء');
+  assert.match(String(internalArea.result.error?.message), /نوع التوصيل نفسه/);
+  assert.equal(internalArea.puts.length, 0);
 });

@@ -17,7 +17,7 @@ import type { AxiosRequestConfig } from 'axios';
 import type { ApiError, StatusInput, OrderInput, Id } from '@/types/models';
 import { deliveryAreas, orderDetails } from '../normalizers';
 import {
-  deliveryMode,
+  areaFitsMode,
   normalizeStatus,
   orderVersion,
   validateOrderUpdate,
@@ -158,7 +158,7 @@ export async function guardedOrderUpdate(
     const { current, mode, areas } = await freshOrderContext(args.orderId, query);
     const invalid = validateOrderUpdate(args.input, mode);
     if (invalid) return fail(invalid);
-    if (deliveryMode(args.input.customerArea, areas) !== mode)
+    if (!areaFitsMode(args.input.customerArea, areas, mode, current.customerArea))
       return fail('المنطقة الأصلية والجديدة يجب أن تكونا من نوع التوصيل نفسه.');
     const decision = orderEditDecision(current, actor ?? null, mode);
     if (!decision.allowed) return fail(decision.reason);
