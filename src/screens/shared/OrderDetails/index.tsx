@@ -73,7 +73,7 @@ function DetailsContent({
     [copied, setCopied] = useState(false);
   const terminal =
     mode.mode === 'internal'
-      ? internalTerminal(order.status)
+      ? internalTerminal(order.status, order.orderType)
       : externalClosedFor(order, actorFromUser(userData));
   const editDecision = orderEditDecision(order, actorFromUser(userData), mode.mode);
   const canEdit =

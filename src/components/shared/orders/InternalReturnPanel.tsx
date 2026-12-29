@@ -5,7 +5,7 @@ import Text from '../CustomText';
 import { Card, Button, ui } from '../ui';
 import { useSession } from '@/hooks/shared/use-session';
 import { useScreenProps } from '@/navigation/use-screen-props';
-import { actorFromUser } from '@/domain/internal-order-policy';
+import { actorFromUser, returnCancelled } from '@/domain/internal-order-policy';
 import { internalReturnDecision } from '@/domain/internal-return';
 import { normalizeStatus, type DeliveryMode } from '@/domain/order-workflow';
 import { formatMoney, optionalPrice } from '@/domain/product-details';
@@ -80,10 +80,12 @@ export function InternalReturnPanel({
   if (returning && mode === 'internal') {
     const current = stages.findIndex(([value]) => value === normalizeStatus(order.status));
     const original = Number(order.originalOrderId);
+    // Cancelled before its goods arrived: no journey to follow and nothing to settle.
+    const cancelled = returnCancelled(order);
     return (
       <>
-        <Card style={{ backgroundColor: p.soft }}>
-          <Text style={ui.title}>مرتجع داخلي</Text>
+        <Card style={{ backgroundColor: cancelled ? '#FFF8F7' : p.soft }}>
+          <Text style={ui.title}>{cancelled ? 'مرتجع داخلي ملغي' : 'مرتجع داخلي'}</Text>
           <Text style={ui.caption}>
             طلب مستقل مرتبط بالبيع الأصلي · المنطقة: {order.customerArea || 'غير متوفرة'}
           </Text>
@@ -96,19 +98,31 @@ export function InternalReturnPanel({
                 onPress={() => navigation.push('OrderDetails', { orderId: original })}
               />
             )}
-          {stages.map(([value, label], index) => (
-            <View key={value} style={[ui.section, { justifyContent: 'flex-start' }]}>
-              <Icon
-                name={index <= current ? 'check-circle' : 'circle-outline'}
-                color={index <= current ? p.primary : p.muted}
-                size={22}
-              />
-              <Text style={index === current ? ui.link : ui.caption}>{label}</Text>
+          {cancelled && (
+            <View
+              testID="return-cancelled"
+              style={[ui.section, { justifyContent: 'flex-start', alignItems: 'flex-start' }]}
+            >
+              <Icon name="close-circle-outline" color={p.danger} size={22} />
+              <Text style={[ui.caption, { flex: 1, color: p.danger }]}>
+                أُلغي هذا المرتجع قبل التسوية؛ لم يتغير المخزون أو الأرصدة، ولا يمكن استكماله.
+              </Text>
             </View>
-          ))}
-          <Text style={ui.caption}>تظهر الإجراءات حسب دورك ومرحلة المرتجع.</Text>
+          )}
+          {!cancelled &&
+            stages.map(([value, label], index) => (
+              <View key={value} style={[ui.section, { justifyContent: 'flex-start' }]}>
+                <Icon
+                  name={index <= current ? 'check-circle' : 'circle-outline'}
+                  color={index <= current ? p.primary : p.muted}
+                  size={22}
+                />
+                <Text style={index === current ? ui.link : ui.caption}>{label}</Text>
+              </View>
+            ))}
+          {!cancelled && <Text style={ui.caption}>تظهر الإجراءات حسب دورك ومرحلة المرتجع.</Text>}
         </Card>
-        <ReturnSettlement order={order} />
+        {!cancelled && <ReturnSettlement order={order} />}
       </>
     );
   }

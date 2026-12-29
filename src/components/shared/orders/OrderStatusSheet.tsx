@@ -79,13 +79,13 @@ export function OrderStatusSheet({
   const terminal =
     order &&
     (mode === 'internal'
-      ? internalTerminal(order.status)
+      ? internalTerminal(order.status, order.orderType)
       : externalClosedFor(order, actorFromUser(userData)));
   const options = !terminal
     ? mode === 'internal' && order
       ? internalTargets(order, actorFromUser(userData), mode).map((value) => ({
           status: value,
-          isTerminal: internalTerminal(value),
+          isTerminal: internalTerminal(value, order.orderType),
           reason: null,
         }))
       : order
@@ -108,7 +108,7 @@ export function OrderStatusSheet({
       ? undefined
       : mode === 'external'
         ? externalActionFor(order, target)
-        : internalActionFor(order.status, target);
+        : internalActionFor(order.status, target, order.orderType);
   const close = () => {
     if (!lock.current) onClose();
   };
@@ -326,8 +326,8 @@ export function OrderStatusSheet({
                         status === item.status
                           ? 'radiobox-marked'
                           : mode === 'internal'
-                            ? (internalActionFor(order.status, item.status)?.icon ??
-                              'radiobox-blank')
+                            ? (internalActionFor(order.status, item.status, order.orderType)
+                                ?.icon ?? 'radiobox-blank')
                             : 'radiobox-blank'
                       }
                       size={22}

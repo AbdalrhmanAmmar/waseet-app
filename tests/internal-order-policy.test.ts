@@ -5,6 +5,9 @@ import {
   internalTerminal,
   canEditInternal,
   internalRequiresNote,
+  internalActionFor,
+  returnCancelled,
+  CANCEL_RETURN_COPY,
 } from '../src/domain/internal-order-policy';
 import { orderDetails } from '../src/api/normalizers';
 import { resolveDeliveryMode } from '../src/domain/order-delivery-list';
@@ -24,6 +27,7 @@ const order = orderDetails(
   21,
 );
 const roles = ['Merchant', 'SalesEmployee', 'DeliveryAgent', 'ManagementEmployee'];
+const management = { role: 'ManagementEmployee', userId: 1 };
 const matrix: [string, string, string[]][] = [
   ['Processing', 'Confirmed', ['ManagementEmployee']],
   ['Confirmed', 'Ready for Dispatch', ['ManagementEmployee']],
@@ -76,30 +80,26 @@ test('all internal normal transition permissions match the four-role matrix', ()
     ])
       assert.deepEqual(internalTargets({ ...order, status }, { role, userId: 7 }, 'internal'), []);
 });
-test('return lifecycle never exposes normal delivery or cancellation', () => {
+test('return lifecycle: no normal delivery; only management cancels, before the goods arrive', () => {
   const states = {
     Processing: ['Confirmed'],
     Confirmed: ['returned_in_progress'],
     returned_in_progress: ['returned_delivered'],
     returned_delivered: ['completed_returned'],
+    Cancelled: [],
   };
-  for (const [status, expected] of Object.entries(states))
+  const cancellable = ['Processing', 'Confirmed', 'returned_in_progress'];
+  for (const [status, forward] of Object.entries(states))
     for (const role of roles) {
       const returning = { ...order, orderType: 'Return', status };
-      assert.deepEqual(
-        internalTargets(returning, { role, userId: 7 }, 'internal'),
-        role === 'ManagementEmployee' ||
-          (role === 'DeliveryAgent' && ['Confirmed', 'returned_in_progress'].includes(status))
-          ? expected
-          : [],
-      );
-      assert.deepEqual(
-        internalTargets(returning, { role, userId: 99 }, 'internal'),
-        role === 'ManagementEmployee' ||
-          (role === 'DeliveryAgent' && ['Confirmed', 'returned_in_progress'].includes(status))
-          ? expected
-          : [],
-      );
+      const expected =
+        role === 'ManagementEmployee'
+          ? [...forward, ...(cancellable.includes(status) ? ['Cancelled'] : [])]
+          : role === 'DeliveryAgent' && ['Confirmed', 'returned_in_progress'].includes(status)
+            ? forward
+            : [];
+      assert.deepEqual(internalTargets(returning, { role, userId: 7 }, 'internal'), expected);
+      assert.deepEqual(internalTargets(returning, { role, userId: 99 }, 'internal'), expected);
       assert.deepEqual(
         internalTargets({ ...returning, isReturnFinalized: true }, { role, userId: 7 }, 'internal'),
         [],
@@ -344,5 +344,54 @@ test('delivery status actions ignore absent, null and different assignment but p
       ),
       [],
     );
+  }
+});
+
+test('a cancelled return is final, needs no reason and says nothing is restocked', async () => {
+  const cancelledReturn = { ...order, orderType: 'Return', status: 'Cancelled' };
+  assert.equal(returnCancelled(cancelledReturn), true);
+  assert.equal(returnCancelled({ ...order, status: 'Cancelled' }), false);
+  // A cancelled normal order can still be reopened; a cancelled return cannot.
+  assert.equal(internalTerminal('Cancelled', 'Return'), true);
+  assert.equal(internalTerminal('Cancelled', 'Normal'), false);
+  assert.deepEqual(internalTargets({ ...order, status: 'Cancelled' }, management, 'internal'), [
+    'Processing',
+    'Completed_return',
+  ]);
+  assert.deepEqual(internalTargets(cancelledReturn, management, 'internal'), []);
+  assert.equal(internalActionFor('Confirmed', 'Cancelled', 'Return'), CANCEL_RETURN_COPY);
+  assert.match(CANCEL_RETURN_COPY.effect, /لا يتغير المخزون ولا الأرصدة/);
+  assert.equal(internalActionFor('Confirmed', 'Cancelled', 'Normal')?.label, 'إلغاء الطلب');
+  assert.equal(internalRequiresNote('returned_in_progress', 'Cancelled'), false);
+
+  // The guarded change re-reads the return and posts the cancellation (note optional).
+  for (const [status, allowed] of [
+    ['returned_in_progress', true],
+    ['returned_delivered', false],
+  ] as const) {
+    let current: Record<string, unknown> = {
+      ...order,
+      orderType: 'Return',
+      originalOrderId: 20,
+      status,
+    };
+    const posts: unknown[] = [];
+    const result = await guardedStatusChange(
+      { orderId: 21, status: 'Cancelled', expectedStatus: status },
+      async (args) => {
+        if (args.url === 'delivery-areas')
+          return { data: [{ city: 'دمشق', deliveryAreaId: 1, isInternalDelivery: true, fee: 5 }] };
+        if (args.url === 'orders/statuses') return { data: [] };
+        if (args.method === 'POST') {
+          posts.push(args.data);
+          current = { ...current, status: 'Cancelled' };
+        }
+        return { data: current };
+      },
+      management,
+    );
+    assert.equal(!result.error, allowed, status);
+    assert.equal(posts.length, allowed ? 1 : 0, status);
+    if (allowed) assert.equal((posts[0] as { targetStatus: string }).targetStatus, 'Cancelled');
   }
 });

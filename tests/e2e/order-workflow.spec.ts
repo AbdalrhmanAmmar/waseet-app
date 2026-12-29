@@ -595,9 +595,11 @@ test('internal return stages and normal cancelled closure have distinct actions'
   api.state.order.orderType = 'Return';
   api.state.order.status = 'Confirmed';
   await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
-  await expect(page.getByRole('radio')).toHaveCount(1);
+  // Moving the return on, or cancelling it before its goods arrive.
+  await expect(page.getByRole('radio')).toHaveCount(2);
   await expect(page.getByText('بدء نقل المرتجع', { exact: true })).toBeVisible();
-  await page.getByRole('radio').click();
+  await expect(page.getByText('إلغاء المرتجع', { exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: 'جاري تسليم المرجع', exact: true }).click();
   await saveStatus(page);
   await expect.poll(() => api.writes.length).toBe(1);
   expect(api.writes[0].body).toEqual({ targetStatus: 'returned_in_progress' });

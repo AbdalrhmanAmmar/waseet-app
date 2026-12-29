@@ -233,3 +233,59 @@ test('unknown delivery keeps return eligibility visible without enabling creatio
     page.getByText('تعذر تحديد نوع توصيل الطلب. حدّث البيانات للتحقق.', { exact: true }),
   ).toBeVisible();
 });
+
+test('management cancels a return before its goods arrive; the cancelled return is final', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const api = await setup(page);
+  api.returned.status = 'returned_in_progress';
+  await navigate(page, `/${api.path}/order?id=22`);
+  await expect(page.getByRole('button', { name: 'عرض الطلب الأصلي #21' })).toBeVisible();
+  await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
+  const sheet = page.getByTestId('management-status-sheet');
+  await expect(sheet.getByText('إلغاء المرتجع', { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/لا يتغير المخزون ولا الأرصدة/)).toBeVisible();
+  await sheet.getByRole('radio', { name: 'ملغي', exact: true }).click();
+  await page.getByRole('button', { name: 'مراجعة التغيير', exact: true }).click();
+  await expect(sheet.getByText(/هذه حالة نهائية/)).toBeVisible();
+  await page.screenshot({
+    path: 'test-results/internal-return-cancel.png',
+    animations: 'disabled',
+  });
+  await page.getByRole('button', { name: 'تأكيد وحفظ الحالة', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(api.writes).toEqual([{ targetStatus: 'Cancelled' }]);
+
+  await expect(page.getByTestId('return-cancelled')).toContainText('لم يتغير المخزون أو الأرصدة');
+  await expect(page.getByText('مرتجع داخلي ملغي', { exact: true })).toBeVisible();
+  await expect(page.getByText('التسوية عند الإكمال', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('جاري تسليم المرجع', { exact: true })).toHaveCount(0);
+  await page.getByTestId('return-cancelled').scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: 'test-results/internal-return-cancelled.png',
+    animations: 'disabled',
+  });
+  // No reopening and no further step for a cancelled return.
+  const update = page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true });
+  if (await update.count()) {
+    if (await update.isEnabled()) {
+      await update.click();
+      await expect(sheet.getByRole('radio')).toHaveCount(0);
+    }
+  }
+  expect(api.writes).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('a return that already arrived can no longer be cancelled', async ({ page }) => {
+  const api = await setup(page);
+  api.returned.status = 'returned_delivered';
+  await navigate(page, `/${api.path}/order?id=22`);
+  await expect(page.getByRole('button', { name: 'عرض الطلب الأصلي #21' })).toBeVisible();
+  await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
+  const sheet = page.getByTestId('management-status-sheet');
+  await expect(sheet.getByRole('radio', { name: 'تم إتمام الإرجاع', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('radio', { name: 'ملغي', exact: true })).toHaveCount(0);
+});

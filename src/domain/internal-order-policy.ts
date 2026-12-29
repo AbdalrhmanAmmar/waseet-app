@@ -7,8 +7,11 @@ export type OrderActor = {
   ownerMerchantId?: unknown;
   accountStatus?: string;
 };
-export const internalTerminal = (status: string) =>
-  ['completed', 'completedreturn', 'completedreturned', 'closed'].includes(normalizeStatus(status));
+export const internalTerminal = (status: string, orderType?: unknown) =>
+  ['completed', 'completedreturn', 'completedreturned', 'closed'].includes(
+    normalizeStatus(status),
+  ) ||
+  (normalizeStatus(orderType) === 'return' && normalizeStatus(status) === 'cancelled');
 const normal: Record<string, string[]> = {
   processing: ['Confirmed', 'Stuck', 'Cancelled'],
   confirmed: ['Ready for Dispatch', 'Out for Delivery', 'Cancelled'],
@@ -22,12 +25,19 @@ const normal: Record<string, string[]> = {
   // Customer took it after all, or management cancels it; both refund a deducted delivery fee.
   refusedondelivery: ['Delivered', 'Cancelled', 'Completed_return'],
 };
+// Like the dashboard: management may cancel a return until its goods arrive. Nothing is restocked
+// or settled before completed_returned, and a cancelled return is final (no reopening).
 const returns: Record<string, string[]> = {
-  processing: ['Confirmed'],
-  confirmed: ['returned_in_progress'],
-  returnedinprogress: ['returned_delivered'],
+  processing: ['Confirmed', 'Cancelled'],
+  confirmed: ['returned_in_progress', 'Cancelled'],
+  returnedinprogress: ['returned_delivered', 'Cancelled'],
   returneddelivered: ['completed_returned'],
 };
+export const isReturnOrder = (order: Pick<Order, 'orderType'> | null | undefined) =>
+  normalizeStatus(order?.orderType) === 'return';
+/** A return cancelled before its goods arrived: final, with no stock or balance change. */
+export const returnCancelled = (order: Pick<Order, 'orderType' | 'status'>) =>
+  isReturnOrder(order) && normalizeStatus(order.status) === 'cancelled';
 export function internalContextValid(order: Order, mode: DeliveryMode) {
   return (
     mode === 'internal' && ['normal', 'return'].includes(String(order.orderType).toLowerCase())
@@ -214,11 +224,22 @@ export const REOPEN_COPY = {
     'يعود الطلب الملغي إلى «قيد المعالجة» ليُتابَع من جديد. لا يتغير المخزون ولا الأرصدة بإعادة الفتح، وتُحفظ ملاحظتك في سجل الطلب.',
   icon: 'restore' as const,
 };
+export const CANCEL_RETURN_COPY = {
+  label: 'إلغاء المرتجع',
+  effect:
+    'سيُلغى المرتجع نهائيًا. لا يتغير المخزون ولا الأرصدة لأن التسوية لم تتم بعد، ولا يمكن استكمال هذا المرتجع بعد إلغائه.',
+  icon: 'close-circle-outline' as const,
+};
 /** Cancelled → Processing: management brings a cancelled order back to life. */
 export const reopensOrder = (from: string, to: string) =>
   normalizeStatus(from) === 'cancelled' && normalizeStatus(to) === 'processing';
-export function internalActionFor(from: string, to: string): InternalActionCopy | undefined {
+export function internalActionFor(
+  from: string,
+  to: string,
+  orderType?: unknown,
+): InternalActionCopy | undefined {
   const target = normalizeStatus(to);
+  if (normalizeStatus(orderType) === 'return' && target === 'cancelled') return CANCEL_RETURN_COPY;
   if (reopensOrder(from, to)) return REOPEN_COPY;
   return (
     (normalizeStatus(from) === 'refusedondelivery' ? fromRefused[target] : undefined) ??

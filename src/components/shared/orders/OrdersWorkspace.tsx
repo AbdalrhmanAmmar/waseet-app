@@ -51,7 +51,7 @@ export function OrdersWorkspace({
   const attention = controller.orders.filter(
     (order) =>
       !(resolveDeliveryMode(order, delivery.areas) === 'internal'
-        ? internalTerminal(order.status)
+        ? internalTerminal(order.status, order.orderType)
         : resolveDeliveryMode(order, delivery.areas) === 'external'
           ? externalTerminal(order)
           : isOrderTerminal(order.status, statuses.data)),
@@ -63,7 +63,7 @@ export function OrdersWorkspace({
           (order) =>
             filter !== 'attention' ||
             !(resolveDeliveryMode(order, delivery.areas) === 'internal'
-              ? internalTerminal(order.status)
+              ? internalTerminal(order.status, order.orderType)
               : resolveDeliveryMode(order, delivery.areas) === 'external'
                 ? externalTerminal(order)
                 : isOrderTerminal(order.status, statuses.data)),
@@ -234,7 +234,7 @@ export function OrdersWorkspace({
             mode={resolveDeliveryMode(item, delivery.areas)}
             terminal={
               resolveDeliveryMode(item, delivery.areas) === 'internal'
-                ? internalTerminal(item.status)
+                ? internalTerminal(item.status, item.orderType)
                 : resolveDeliveryMode(item, delivery.areas) === 'external'
                   ? externalClosedFor(item, actorFromUser(userData))
                   : isOrderTerminal(item.status, statuses.data)
