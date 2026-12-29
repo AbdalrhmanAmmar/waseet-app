@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setup } from './helpers/orders-workspace';
+import { setup, updateStatus } from './helpers/orders-workspace';
 test('delivery overview loads every page, searches Arabic, opens phone/maps links and shows only its two tabs', async ({
   page,
 }) => {
@@ -8,15 +8,14 @@ test('delivery overview loads every page, searches Arabic, opens phone/maps link
   await expect(page.getByTestId('delivery-order-1051')).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(2);
   await expect(page.getByText('المطلوب تحصيله', { exact: true })).toHaveCount(0);
-  await expect(page.getByTestId('delivery-order-1050')).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'فلتر تحتاج متابعة', exact: true }),
-  ).toBeInViewport();
+  // A delivered order has nothing left to do: it waits in the archive.
+  await expect(page.getByTestId('delivery-order-1050')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'فلترة الحالات', exact: true })).toBeInViewport();
   await page.screenshot({ path: 'test-results/delivery-orders.png', fullPage: true });
-  await page.getByRole('button', { name: 'اتصال بعميل الطلب 1048', exact: true }).click();
-  await page
-    .getByRole('button', { name: 'البحث بعنوان الطلب 1048 في الخريطة', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'إجراءات الطلب #1048', exact: true }).click();
+  const actions = page.getByTestId('order-quick-actions');
+  await actions.getByRole('button', { name: 'اتصال بالعميل', exact: true }).click();
+  await actions.getByRole('button', { name: 'العنوان على الخريطة', exact: true }).click();
   const links = await page.evaluate(
     () => (window as unknown as { deliveryLinks: string[] }).deliveryLinks,
   );
@@ -24,20 +23,27 @@ test('delivery overview loads every page, searches Arabic, opens phone/maps link
   expect(new URL(links[0]).searchParams.get('query')).toBe(
     'شارع الفيلات، بناء 12، الطابق الثاني، المزة، دمشق',
   );
-  await page.getByRole('textbox', { name: 'البحث في طلبات التوصيل' }).fill('١٠٥١');
-  const card = page.getByTestId('delivery-order-1051');
-  await expect(card).toBeVisible();
-  await expect(card.getByRole('button', { name: /اتصال بعميل/ })).toBeDisabled();
-  await expect(card.getByRole('button', { name: /في الخريطة/ })).toBeDisabled();
-  await page.getByRole('button', { name: 'مسح البحث', exact: true }).click();
-  await page.getByRole('button', { name: 'فلترة الحالات', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'حالة الطلب: تم التسليم', exact: true }).click();
-  await page.getByRole('button', { name: 'عرض النتائج', exact: true }).click();
-  await expect(page.getByTestId('delivery-order-1050')).toContainText('هذا الطلب في حالة نهائية');
+  await actions.getByRole('button', { name: 'إغلاق إجراءات الطلب', exact: true }).click();
+  await page.getByRole('button', { name: 'بحث في الطلبات', exact: true }).click();
+  await page.getByRole('textbox', { name: 'البحث في الطلبات' }).fill('١٠٥١');
+  await expect(page.getByTestId('delivery-order-1051')).toBeVisible();
+  await expect(page.getByTestId('delivery-order-1048')).toHaveCount(0);
+  await page.getByRole('button', { name: 'إجراءات الطلب #1051', exact: true }).click();
+  await expect(actions.getByRole('button', { name: 'اتصال بالعميل', exact: true })).toBeDisabled();
   await expect(
-    page.getByRole('button', { name: 'تحديث حالة الطلب 1050', exact: true }),
-  ).toHaveCount(0);
-  await page.getByRole('button', { name: 'فتح طلب #1050', exact: true }).click();
+    actions.getByRole('button', { name: 'العنوان على الخريطة', exact: true }),
+  ).toBeDisabled();
+  await actions.getByRole('button', { name: 'إغلاق إجراءات الطلب', exact: true }).click();
+  await page.getByRole('button', { name: 'مسح البحث', exact: true }).click();
+  await page.getByRole('switch', { name: 'عرض الأرشيف: الطلبات المنتهية' }).click();
+  await expect(page.getByTestId('delivery-order-1050')).toBeVisible();
+  await expect(page.getByTestId('delivery-order-1048')).toHaveCount(0);
+  await page.getByRole('button', { name: 'إجراءات الطلب #1050', exact: true }).click();
+  await expect(
+    actions.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }),
+  ).toBeDisabled();
+  await expect(actions).toContainText('هذا الطلب في حالة نهائية');
+  await actions.getByRole('button', { name: 'فتح التفاصيل', exact: true }).click();
   await expect(page.getByText('العميل: عميل مكتمل', { exact: true })).toBeVisible();
 });
 
@@ -45,7 +51,7 @@ test('status change requires explicit review, sends the API contract and refresh
   page,
 }) => {
   const api = await setup(page);
-  await page.getByRole('button', { name: 'تحديث حالة الطلب 1048', exact: true }).click();
+  await updateStatus(page, 1048);
   const sheet = page.getByTestId('delivery-status-sheet');
   await sheet.getByRole('radio', { name: 'تم التسليم', exact: true }).click();
   await sheet.getByRole('button', { name: 'مراجعة التغيير', exact: true }).click();
@@ -66,7 +72,7 @@ test('stuck reason is required; server rejection preserves notes and requires a 
   await page.setViewportSize({ width: 320, height: 640 });
   const api = await setup(page, { failSave: true });
   await page.screenshot({ path: 'test-results/delivery-320.png', fullPage: true });
-  await page.getByRole('button', { name: 'تحديث حالة الطلب 1048', exact: true }).click();
+  await updateStatus(page, 1048);
   const sheet = page.getByTestId('delivery-status-sheet');
   await sheet.getByRole('radio', { name: 'عالق', exact: true }).click();
   await sheet.getByRole('button', { name: 'مراجعة التغيير', exact: true }).click();
@@ -89,10 +95,12 @@ test('stuck reason is required; server rejection preserves notes and requires a 
 
 test('a fresh terminal status prevents changing a stale list order', async ({ page }) => {
   const api = await setup(page, { terminalDetail: true });
-  await page.getByRole('button', { name: 'تحديث حالة الطلب 1048', exact: true }).click();
-  const sheet = page.getByTestId('delivery-status-sheet');
-  await expect(sheet).toContainText('هذا الطلب في حالة نهائية');
-  await expect(sheet.getByRole('button', { name: 'مراجعة التغيير', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'إجراءات الطلب #1048', exact: true }).click();
+  const actions = page.getByTestId('order-quick-actions');
+  await expect(actions).toContainText('هذا الطلب في حالة نهائية');
+  await expect(
+    actions.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }),
+  ).toBeDisabled();
   expect(api.mutations).toEqual([]);
 });
 

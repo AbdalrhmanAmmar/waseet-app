@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useDeliveryAreasQuery } from '@/api/shared/catalog';
-import { filterByDelivery, type DeliveryFilter } from '@/domain/order-delivery-list';
+import {
+  alBashaStatuses,
+  filterByDelivery,
+  type DeliveryFilter,
+} from '@/domain/order-delivery-list';
 import type { Order } from '@/types/models';
 export function useOrderDeliveryFilters(orders: Order[]) {
   const areasQuery = useDeliveryAreasQuery();
@@ -15,6 +19,8 @@ export function useOrderDeliveryFilters(orders: Order[]) {
     areas,
     areasQuery,
     orders: filterByDelivery(orders, areas, mode, statuses, localStatuses),
+    /** Al Basha's status wording seen on the loaded orders: the Al Basha tab's choices. */
+    alBashaStatuses: alBashaStatuses(orders),
     setStatuses,
     setLocalStatuses,
     setMode: (value: DeliveryFilter) => {

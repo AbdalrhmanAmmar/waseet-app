@@ -1,18 +1,6 @@
-import { externalClosedFor, externalTerminal } from '@/domain/external-order-policy';
-import { actorFromUser, internalClosedFor, internalTerminal } from '@/domain/internal-order-policy';
-import { OrderDeliveryFilters } from './OrderDeliveryFilters';
-import { useOrderDeliveryFilters } from '@/hooks/shared/use-order-delivery-filters';
-import { resolveDeliveryMode } from '@/domain/order-delivery-list';
-import { useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Image,
-  Pressable,
-  RefreshControl,
-  TextInput,
-  View,
-} from 'react-native';
+import { useOrderBrowse } from '@/hooks/shared/use-order-browse';
+import { useState } from 'react';
+import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, View } from 'react-native';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import Text from '@/components/shared/CustomText';
 import ScreenContainer from '@/components/shared/ScreenContainer';
@@ -24,11 +12,12 @@ import { NotificationBell } from '@/components/shared/NotificationBell';
 import { useSession } from '@/hooks/shared/use-session';
 import { useScreenProps } from '@/navigation/use-screen-props';
 import { useOrderStatusesQuery } from '@/api/shared/orders';
-import { filterOrders, isOrderTerminal } from '@/domain/order-workspace';
-import { statusLabel } from '@/components/shared/orders/statuses';
-import { WorkspaceOrderCard } from './WorkspaceOrderCard';
+import { OrderListCard } from './OrderListCard';
+import { OrderListToolbar } from './OrderListToolbar';
+import { OrderQuickActions } from './OrderQuickActions';
+import { OrderFiltersSheet, deliveryChips } from './OrderFiltersSheet';
 import { colors as p, styles as s } from './workspace-styles';
-import type { Id } from '@/types/models';
+import type { Id, Order } from '@/types/models';
 export function OrdersWorkspace({
   controller,
   variant,
@@ -43,47 +32,15 @@ export function OrdersWorkspace({
   const { userData } = useSession();
   const { navigation } = useScreenProps();
   const statuses = useOrderStatusesQuery();
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('');
-  const delivery = useOrderDeliveryFilters(controller.orders);
+  const browse = useOrderBrowse(controller.orders, statuses.data);
+  const [filtering, setFiltering] = useState(false);
+  const [actionsFor, setActionsFor] = useState<Order | null>(null);
   const [selected, setSelected] = useState<Id | null>(null);
   const [saved, setSaved] = useState(false);
-  const attention = controller.orders.filter(
-    (order) =>
-      !(resolveDeliveryMode(order, delivery.areas) === 'internal'
-        ? internalTerminal(order.status, order.orderType)
-        : resolveDeliveryMode(order, delivery.areas) === 'external'
-          ? externalTerminal(order)
-          : isOrderTerminal(order.status, statuses.data)),
-  ).length;
-  const filtered = useMemo(
-    () =>
-      filterOrders(
-        delivery.orders.filter(
-          (order) =>
-            filter !== 'attention' ||
-            !(resolveDeliveryMode(order, delivery.areas) === 'internal'
-              ? internalTerminal(order.status, order.orderType)
-              : resolveDeliveryMode(order, delivery.areas) === 'external'
-                ? externalTerminal(order)
-                : isOrderTerminal(order.status, statuses.data)),
-        ),
-        search,
-        filter === 'attention' ? '' : filter,
-        statuses.data,
-      ),
-    [delivery.orders, delivery.areas, search, filter, statuses.data],
-  );
-  const filters = [
-    { value: 'attention', label: `تحتاج متابعة ${attention}` },
-    { value: '', label: `الكل ${controller.orders.length}` },
-  ];
-  const title =
-    filter === 'attention' ? 'طلبات تحتاج متابعة' : !filter ? 'كل الطلبات' : statusLabel(filter);
   return (
     <ScreenContainer backgroundColor={p.background} edges={['top', 'left', 'right']}>
       <FlatList
-        data={filtered}
+        data={browse.orders}
         keyExtractor={(order) => String(order.orderId)}
         contentContainerStyle={s.content}
         keyboardShouldPersistTaps="handled"
@@ -124,7 +81,7 @@ export function OrdersWorkspace({
                   value: controller.orders.length,
                   icon: 'package-variant-closed' as const,
                 },
-                { label: 'تحتاج متابعة', value: attention, icon: 'clock-outline' as const },
+                { label: 'تحتاج متابعة', value: browse.followUp, icon: 'clock-outline' as const },
               ].map((item) => (
                 <View key={item.label} style={s.metric}>
                   <Text style={s.metricLabel}>{item.label}</Text>
@@ -139,68 +96,17 @@ export function OrdersWorkspace({
                 </View>
               ))}
             </View>
-            {!controller.complete && (
-              <Text style={s.hint}>الأعداد والبحث ضمن الطلبات المحمّلة حتى الآن.</Text>
-            )}
-            <View style={s.search}>
-              <Icon name="magnify" size={23} color={p.muted} />
-              <TextInput
-                accessibilityLabel={`البحث في ${pageTitle}`}
-                placeholder="ابحث برقم الطلب أو العميل أو الهاتف"
-                placeholderTextColor={p.muted}
-                value={search}
-                onChangeText={setSearch}
-                style={s.input}
-                autoCorrect={false}
-                returnKeyType="search"
-              />
-              {!!search && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="مسح البحث"
-                  onPress={() => setSearch('')}
-                  style={s.iconButton}
-                >
-                  <Icon name="close" size={18} color={p.muted} />
-                </Pressable>
-              )}
-            </View>
-            <OrderDeliveryFilters controller={delivery} />
-            <FlatList
-              horizontal
-              inverted
-              data={filters}
-              keyExtractor={(item) => item.value}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={s.filters}
-              keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`فلتر ${item.value === 'attention' ? 'تحتاج متابعة' : !item.value ? 'الكل' : item.label}`}
-                  aria-selected={filter === item.value}
-                  onPress={() => setFilter(item.value)}
-                  style={[s.pill, filter === item.value && s.active]}
-                >
-                  <Text style={[s.pillText, filter === item.value && s.white]}>{item.label}</Text>
-                </Pressable>
-              )}
+            <OrderListToolbar
+              count={browse.orders.length}
+              partial={!controller.complete}
+              search={browse.search}
+              onSearch={browse.setSearch}
+              filterCount={browse.filterCount}
+              onFilters={() => setFiltering(true)}
+              archive={browse.archive}
+              onArchive={browse.setArchive}
+              chips={deliveryChips(browse.delivery)}
             />
-            <View style={s.section}>
-              <Text style={s.sectionTitle}>{title}</Text>
-              <Text accessibilityLiveRegion="polite" style={s.hint}>
-                {filtered.length} طلبات
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`تحديث ${pageTitle}`}
-                disabled={controller.fetching}
-                onPress={() => void controller.refresh()}
-                style={s.iconButton}
-              >
-                <Icon name="refresh" size={22} color={p.primary} />
-              </Pressable>
-            </View>
             {saved && (
               <View style={s.notice}>
                 <Text accessibilityLiveRegion="polite" style={s.buttonText}>
@@ -228,21 +134,14 @@ export function OrdersWorkspace({
           </View>
         }
         renderItem={({ item }) => (
-          <WorkspaceOrderCard
-            variant={variant}
+          <OrderListCard
             order={item}
-            mode={resolveDeliveryMode(item, delivery.areas)}
-            terminal={
-              resolveDeliveryMode(item, delivery.areas) === 'internal'
-                ? internalClosedFor(item, actorFromUser(userData), 'internal')
-                : resolveDeliveryMode(item, delivery.areas) === 'external'
-                  ? externalClosedFor(item, actorFromUser(userData))
-                  : isOrderTerminal(item.status, statuses.data)
-            }
+            mode={browse.modeOf(item)}
+            testPrefix={`${variant}-order`}
             onOpen={() => navigation.navigate('OrderDetails', { orderId: item.orderId })}
-            onUpdate={() => {
+            onMore={() => {
               setSaved(false);
-              setSelected(item.orderId);
+              setActionsFor(item);
             }}
           />
         )}
@@ -257,24 +156,18 @@ export function OrdersWorkspace({
               <>
                 <Icon name="clipboard-check-outline" size={44} color={p.primary} />
                 <Text style={[s.sectionTitle, s.center]}>
-                  {search
+                  {browse.search
                     ? 'لا توجد نتائج مطابقة'
-                    : controller.orders.length
-                      ? 'لا توجد طلبات بهذه الحالة'
-                      : management
-                        ? 'لا توجد طلبات متاحة حاليًا'
-                        : 'لا توجد طلبات مسندة إليك حاليًا'}
+                    : browse.archive
+                      ? 'لا توجد طلبات منتهية في الأرشيف'
+                      : controller.orders.length
+                        ? 'لا توجد طلبات تحتاج متابعة بهذه الفلاتر'
+                        : management
+                          ? 'لا توجد طلبات متاحة حاليًا'
+                          : 'لا توجد طلبات مسندة إليك حاليًا'}
                 </Text>
-                {!!(search || filter) && (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setSearch('');
-                      setFilter('');
-                      delivery.clear();
-                    }}
-                    style={s.pill}
-                  >
+                {!!(browse.search || browse.filterCount || browse.archive) && (
+                  <Pressable accessibilityRole="button" onPress={browse.clear} style={s.pill}>
                     <Text style={s.buttonText}>عرض كل الطلبات</Text>
                   </Pressable>
                 )}
@@ -283,7 +176,7 @@ export function OrdersWorkspace({
           </View>
         }
         ListFooterComponent={
-          controller.hasMore && !controller.error && filtered.length ? (
+          controller.hasMore && !controller.error && browse.orders.length ? (
             <View style={s.state}>
               <ActivityIndicator color={p.primary} />
               <Text style={s.hint}>جارٍ تحميل بقية الطلبات…</Text>
@@ -291,6 +184,30 @@ export function OrdersWorkspace({
           ) : null
         }
       />
+      {actionsFor && (
+        <OrderQuickActions
+          key={String(actionsFor.orderId)}
+          order={actionsFor}
+          mode={browse.modeOf(actionsFor)}
+          archived={browse.archived(actionsFor)}
+          onClose={() => setActionsFor(null)}
+          onOpen={() => {
+            setActionsFor(null);
+            navigation.navigate('OrderDetails', { orderId: actionsFor.orderId });
+          }}
+          onEdit={() => {
+            setActionsFor(null);
+            navigation.navigate('EditOrder', { orderId: actionsFor.orderId });
+          }}
+          onUpdateStatus={() => {
+            setActionsFor(null);
+            setSelected(actionsFor.orderId);
+          }}
+        />
+      )}
+      {filtering && (
+        <OrderFiltersSheet delivery={browse.delivery} onClose={() => setFiltering(false)} />
+      )}
       {selected != null && (
         <StatusSheet
           key={String(selected)}

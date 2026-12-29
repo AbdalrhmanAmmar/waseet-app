@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setup } from './helpers/orders-workspace';
+import { setup, updateStatus } from './helpers/orders-workspace';
 test('management uses orders only, searches Arabic codes, filters and opens details with no map action', async ({
   page,
 }) => {
@@ -11,13 +11,15 @@ test('management uses orders only, searches Arabic codes, filters and opens deta
   await expect(page.getByRole('tab')).toHaveCount(2);
   await expect(page.getByText('إجمالي الطلبات', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /في الخريطة/ })).toHaveCount(0);
-  await expect(page.getByTestId('management-order-1050')).toBeVisible();
+  await expect(page.getByTestId('management-order-1050')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/management-orders.png', fullPage: true });
-  await page.getByRole('textbox', { name: 'البحث في طلبات الإدارة' }).fill('١٠٥١');
+  await page.getByRole('button', { name: 'بحث في الطلبات', exact: true }).click();
+  await page.getByRole('textbox', { name: 'البحث في الطلبات' }).fill('١٠٥١');
   await expect(page.getByTestId('management-order-1051')).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'اتصال بعميل الطلب 1051', exact: true }),
-  ).toBeDisabled();
+  await page.getByRole('button', { name: 'إجراءات الطلب #1051', exact: true }).click();
+  const actions = page.getByTestId('order-quick-actions');
+  await expect(actions.getByRole('button', { name: 'اتصال بالعميل', exact: true })).toBeDisabled();
+  await actions.getByRole('button', { name: 'إغلاق إجراءات الطلب', exact: true }).click();
   await page.getByRole('button', { name: 'مسح البحث', exact: true }).click();
   await page.getByRole('button', { name: 'فلترة الحالات', exact: true }).click();
   await page.getByRole('checkbox', { name: 'حالة الطلب: عالق', exact: true }).click();
@@ -33,7 +35,7 @@ test('status change requires explicit review, sends the API contract and refresh
   page,
 }) => {
   const api = await setup(page, { role: 'ManagementEmployee' });
-  await page.getByRole('button', { name: 'تحديث حالة الطلب 1048', exact: true }).click();
+  await updateStatus(page, 1048);
   const sheet = page.getByTestId('management-status-sheet');
   await sheet.getByRole('radio', { name: 'خرج الى التوصيل', exact: true }).click();
   await sheet.getByRole('button', { name: 'مراجعة التغيير', exact: true }).click();
@@ -58,7 +60,7 @@ test('stuck reason is required; server rejection preserves notes and requires a 
     initialStatus: 'Processing',
   });
   await page.screenshot({ path: 'test-results/management-320.png', fullPage: true });
-  await page.getByRole('button', { name: 'تحديث حالة الطلب 1048', exact: true }).click();
+  await updateStatus(page, 1048);
   const sheet = page.getByTestId('management-status-sheet');
   await sheet.getByRole('radio', { name: 'عالق', exact: true }).click();
   await sheet.getByRole('button', { name: 'مراجعة التغيير', exact: true }).click();
@@ -81,10 +83,12 @@ test('stuck reason is required; server rejection preserves notes and requires a 
 
 test('a fresh terminal status prevents changing a stale list order', async ({ page }) => {
   const api = await setup(page, { role: 'ManagementEmployee', terminalDetail: true });
-  await page.getByRole('button', { name: 'تحديث حالة الطلب 1048', exact: true }).click();
-  const sheet = page.getByTestId('management-status-sheet');
-  await expect(sheet).toContainText('هذا الطلب في حالة نهائية');
-  await expect(sheet.getByRole('button', { name: 'مراجعة التغيير', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'إجراءات الطلب #1048', exact: true }).click();
+  const actions = page.getByTestId('order-quick-actions');
+  await expect(actions).toContainText('هذا الطلب في حالة نهائية');
+  await expect(
+    actions.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }),
+  ).toBeDisabled();
   expect(api.mutations).toEqual([]);
 });
 

@@ -695,16 +695,22 @@ test('merchant cancels from orders list using stored internal mode despite unava
   api.state.failAreas = true;
   api.state.failStatuses = true;
   await navigate(page, '/merchant/orders');
-  await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
+  await page.getByRole('button', { name: 'إجراءات الطلب #21', exact: true }).click();
+  await page
+    .getByTestId('order-quick-actions')
+    .getByRole('button', { name: 'تحديث حالة الطلب', exact: true })
+    .click();
   const sheet = page.getByTestId('merchant-status-sheet');
   await expect(sheet.getByRole('radio')).toHaveCount(1);
   await sheet.getByRole('radio', { name: 'ملغي', exact: true }).click();
   await saveStatus(page);
   await expect(sheet).toHaveCount(0);
   expect(api.writes).toEqual([{ method: 'POST', body: { targetStatus: 'Cancelled' } }]);
-  await expect(page.getByRole('button', { name: 'فتح طلب #21', exact: true })).toContainText(
-    'ملغي',
-  );
+  // Nothing is left for the merchant to do: the cancelled order moves to the archive.
+  const card = page.getByRole('button', { name: 'فتح طلب #21', exact: true });
+  await expect(card).toHaveCount(0);
+  await page.getByRole('switch', { name: 'عرض الأرشيف: الطلبات المنتهية' }).click();
+  await expect(card).toContainText('ملغي');
 });
 
 test('merchant cancels detail response with olivery envelope and no ownership fields', async ({

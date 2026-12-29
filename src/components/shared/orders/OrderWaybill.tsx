@@ -7,7 +7,8 @@ import type { Order } from '@/types/models';
 import Text from '../CustomText';
 import { Button, Card, ui } from '../ui';
 
-export function OrderWaybill({ order }: { order: Order }) {
+/** Preview/print or share an order's waybill; used by the details card and the quick actions. */
+export function useWaybill(order: Order) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const lock = useRef(false);
@@ -44,6 +45,11 @@ export function OrderWaybill({ order }: { order: Order }) {
       setBusy(false);
     }
   };
+  return { busy, error, open };
+}
+
+export function OrderWaybill({ order }: { order: Order }) {
+  const { busy, error, open } = useWaybill(order);
   return (
     <Card>
       <Text style={ui.title}>بوليصة الطلب</Text>

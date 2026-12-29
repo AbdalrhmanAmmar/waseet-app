@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { orderStatusPresentation as label } from '../src/domain/order-status-presentation';
-import { filterByDelivery, resolveDeliveryMode } from '../src/domain/order-delivery-list';
+import {
+  alBashaStatuses,
+  deliveryTab,
+  filterByDelivery,
+  resolveDeliveryMode,
+} from '../src/domain/order-delivery-list';
 import type { Order } from '../src/types/models';
 const internal: Order = {
   orderId: 1,
@@ -41,5 +46,39 @@ test('stored mode wins, unknown remains unknown and raw provider status drives f
   );
   assert.deepEqual(filterByDelivery([external], [], 'external', [], ['Printed Confirmed']), [
     external,
+  ]);
+});
+test('Zuhal and Al Basha are separate tabs; Al Basha filters by its own wording', () => {
+  const basha: Order = {
+    ...internal,
+    orderId: 3,
+    deliveryMode: null,
+    deliveryCarrier: 'albasha',
+    status: 'Confirmed',
+    alBashaStatus: 'قيد التوصيل',
+  };
+  const bashaDone: Order = {
+    ...basha,
+    orderId: 4,
+    status: 'Delivered',
+    alBashaStatus: 'تم التسليم',
+  };
+  const orders = [internal, external, basha, bashaDone];
+  // An Al Basha order is external even when its area is unknown.
+  assert.equal(resolveDeliveryMode(basha, []), 'external');
+  assert.deepEqual(
+    orders.map((order) => deliveryTab(order, [])),
+    ['internal', 'external', 'albasha', 'albasha'],
+  );
+  assert.deepEqual(filterByDelivery(orders, [], 'external', []), [external]);
+  assert.deepEqual(filterByDelivery(orders, [], 'albasha', []), [basha, bashaDone]);
+  assert.deepEqual(filterByDelivery(orders, [], 'albasha', [' قيد  التوصيل ']), [basha]);
+  assert.deepEqual(filterByDelivery(orders, [], 'albasha', [], ['Delivered']), [bashaDone]);
+  assert.deepEqual(filterByDelivery(orders, [], 'albasha', ['قيد التوصيل'], ['Delivered']), []);
+  assert.deepEqual(filterByDelivery(orders, [], 'all', []), orders);
+  // The Al Basha choices are the wording seen on its loaded orders, once each.
+  assert.deepEqual(alBashaStatuses([...orders, { ...basha, orderId: 5 }]), [
+    'تم التسليم',
+    'قيد التوصيل',
   ]);
 });

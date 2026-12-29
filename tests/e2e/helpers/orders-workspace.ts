@@ -142,3 +142,12 @@ export async function setup(
     },
   };
 }
+
+/** Open an order's ⋮ quick actions and pick "update status". */
+export async function updateStatus(page: Page, orderId: number) {
+  await page.getByRole('button', { name: `إجراءات الطلب #${orderId}`, exact: true }).click();
+  await page
+    .getByTestId('order-quick-actions')
+    .getByRole('button', { name: 'تحديث حالة الطلب', exact: true })
+    .click();
+}

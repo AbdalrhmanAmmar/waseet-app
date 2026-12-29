@@ -35,6 +35,22 @@ for (const role of ['Merchant', 'SalesEmployee', 'ManagementEmployee', 'Delivery
         status: 'Confirmed',
         oliveryStatus: 'بالانتظار',
       },
+      {
+        ...common,
+        orderId: 104,
+        deliveryType: 'AlBasha',
+        status: 'Confirmed',
+        alBashaStatus: 'قيد التوصيل',
+        alBashaReference: 'BSH-1',
+      },
+      {
+        ...common,
+        orderId: 105,
+        deliveryType: 'AlBasha',
+        status: 'Delivered',
+        alBashaStatus: 'تم التسليم',
+        alBashaReference: 'BSH-2',
+      },
     ];
     await page.route('**/api/**', async (route) => {
       const path = new URL(route.request().url()).pathname.split('/api/')[1];
@@ -46,7 +62,7 @@ for (const role of ['Merchant', 'SalesEmployee', 'ManagementEmployee', 'Delivery
             : path === 'orders/statuses'
               ? []
               : path.startsWith('orders')
-                ? { items: orders, page: 1, totalPages: 1, totalCount: 3 }
+                ? { items: orders, page: 1, totalPages: 1, totalCount: 5 }
                 : [];
       await route.fulfill({ json: { isSuccess: true, data } });
     });
@@ -55,37 +71,56 @@ for (const role of ['Merchant', 'SalesEmployee', 'ManagementEmployee', 'Delivery
     await page.getByPlaceholder('أدخل كلمة المرور').fill('test-password');
     await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
     await page.getByRole('tab', { name: /الطلبات/ }).click();
-    await page.getByRole('button', { name: 'نوع التوصيل حالة زحل', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'فتح طلب #101', exact: true })).toHaveCount(0);
-    await expect(page.getByText('تم التسليم مع إرجاع جزئي', { exact: true })).toBeVisible();
-    const externalCard = page.getByRole('button', { name: 'فتح طلب #102', exact: true });
-    for (const label of [
-      'حالة الطلب',
-      'حالة زحل',
-      'حالة التوصيل',
-      'لا توجد حالة توصيل منفصلة لهذه المرحلة',
-    ])
-      await expect(externalCard.getByText(label, { exact: true }).last()).toBeVisible();
-    await expect(
-      page
-        .getByRole('button', { name: 'فتح طلب #102', exact: true })
-        .getByText('مطبوع مؤكد', { exact: true }),
-    ).toBeVisible();
+    const open = (id: number) => page.getByRole('button', { name: `فتح طلب #${id}`, exact: true });
+    const card = (id: number) => page.getByTestId(new RegExp(`(^order-card|-order)-${id}$`));
+    const filters = page.getByTestId('order-filters-sheet');
+    // Delivery types live in the filters sheet; the active one shows as a chip under the toolbar.
     await page.getByRole('button', { name: 'فلترة الحالات', exact: true }).click();
-    await page.getByLabel('البحث في الحالات').fill('إرجاع جزئي');
-    await page
+    await filters.getByRole('button', { name: 'نوع التوصيل زحل', exact: true }).click();
+    await filters.getByRole('button', { name: 'عرض النتائج', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'إزالة فلتر زحل', exact: true })).toBeVisible();
+    await expect(open(101)).toHaveCount(0);
+    // Al Basha orders have their own tab, never Zuhal's.
+    await expect(open(104)).toHaveCount(0);
+    // The card shows the Waseet status as its badge and Zuhal's own status under it.
+    await expect(card(102)).toContainText('تم التسليم مع إرجاع جزئي');
+    await expect(card(102).getByText('مطبوع مؤكد', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^فلترة الحالات/ }).click();
+    await filters.getByLabel('البحث في الحالات').fill('إرجاع جزئي');
+    await filters
       .getByRole('checkbox', { name: 'حالة زحل: تم التسليم مع إرجاع جزئي', exact: true })
       .click();
-    await page.getByRole('button', { name: 'عرض النتائج', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'فتح طلب #103', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'نوع التوصيل داخلي', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'فتح طلب #101', exact: true })).toBeVisible();
+    await filters.getByRole('button', { name: 'عرض النتائج', exact: true }).click();
+    await expect(open(103)).toHaveCount(0);
+    await expect(open(102)).toBeVisible();
+    await page.getByRole('button', { name: /^فلترة الحالات/ }).click();
+    await filters.getByRole('button', { name: 'نوع التوصيل داخلي', exact: true }).click();
+    await filters.getByRole('button', { name: 'عرض النتائج', exact: true }).click();
+    await expect(open(101)).toBeVisible();
+    await expect(card(101).getByText('جاهز للتوصيل', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: /^فلترة الحالات/ }).click();
+    await filters.getByRole('button', { name: 'نوع التوصيل الباشا', exact: true }).click();
+    // Al Basha's own wording, taken from its orders, then the Waseet status.
     await expect(
-      page
-        .getByRole('button', { name: 'فتح طلب #101', exact: true })
-        .getByText('جاهز للتوصيل', { exact: true }),
+      filters.getByRole('checkbox', { name: 'حالة الباشا: تم التسليم', exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'فلترة الحالات', exact: true })).toBeVisible();
+    await expect(
+      filters.getByRole('checkbox', { name: 'حالة الطلب داخل الوسيط الذكي: مؤكد', exact: true }),
+    ).toBeVisible();
+    if (role === 'Merchant')
+      await page.screenshot({ path: 'test-results/order-types-albasha-filter.png' });
+    await filters.getByRole('button', { name: 'عرض النتائج', exact: true }).click();
+    await expect(open(104)).toBeVisible();
+    await expect(open(105)).toBeVisible();
+    for (const id of [101, 102, 103]) await expect(open(id)).toHaveCount(0);
+    await page.getByRole('button', { name: /^فلترة الحالات/ }).click();
+    await filters.getByRole('checkbox', { name: 'حالة الباشا: قيد التوصيل', exact: true }).click();
+    await filters.getByRole('button', { name: 'عرض النتائج', exact: true }).click();
+    await expect(open(104)).toBeVisible();
+    await expect(open(105)).toHaveCount(0);
+    await page.getByRole('button', { name: 'إزالة فلتر الباشا', exact: true }).click();
+    await expect(open(101)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

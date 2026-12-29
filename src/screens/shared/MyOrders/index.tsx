@@ -1,17 +1,14 @@
-import { OrderActions } from '@/components/shared/orders/OrderActions';
-import { CustomText, HeaderComponent, ScreenContainer, OrderCard } from '@/components/shared';
+import { CustomText, HeaderComponent, ScreenContainer } from '@/components/shared';
 import { Button } from '@/components/shared/ui';
 import { useSession } from '@/hooks/shared/use-session';
 import { can } from '@/auth/permissions';
+import { isMerchantRole } from '@/auth/roles';
 import { AsyncState } from '@/components/shared/AsyncState';
-import { OrderDeliveryFilters } from '@/components/shared/orders/OrderDeliveryFilters';
-import { useOrderDeliveryFilters } from '@/hooks/shared/use-order-delivery-filters';
-import { resolveDeliveryMode } from '@/domain/order-delivery-list';
+import { useOrderBrowse } from '@/hooks/shared/use-order-browse';
 import type { useOrderList } from '@/hooks/shared/use-order-list';
 import type { ScreenProps } from '@/navigation/use-screen-props';
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
-import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { FlatList, RefreshControl, StyleSheet } from 'react-native';
 import { DateRangeSheet } from '@/components/shared/DateRangeSheet';
 import { periodLabel } from '@/domain/home-orders';
 import {
@@ -23,8 +20,15 @@ import {
   type CreatorChoice,
 } from '@/domain/order-creator';
 import { CreatorFilterSheet } from '@/components/shared/orders/CreatorFilterSheet';
+import { OrderListCard } from '@/components/shared/orders/OrderListCard';
+import { OrderListToolbar } from '@/components/shared/orders/OrderListToolbar';
+import { OrderQuickActions } from '@/components/shared/orders/OrderQuickActions';
+import { OrderFiltersSheet, deliveryChips } from '@/components/shared/orders/OrderFiltersSheet';
+import { OrderStatusSheet } from '@/components/shared/orders/OrderStatusSheet';
+import { useChangeOrderStatusMutation } from '@/api/shared/orders';
 import { useMerchantEmployeesQuery } from '@/api/merchant/employees';
 import { merchantAccess } from '@/domain/merchant-access';
+import type { Id, Order } from '@/types/models';
 type Props = ScreenProps & {
   title: string;
   controller: ReturnType<typeof useOrderList>;
@@ -32,7 +36,6 @@ type Props = ScreenProps & {
 };
 export default function OrdersScreen({ navigation, title, controller, summary }: Props) {
   const { role, userData } = useSession();
-  const [search, setSearch] = useState('');
   // Merchant accounts: the owner and each employee can show one employee's orders, by name.
   const merchantAccount = isMerchantAccount(role);
   const { creator, setCreator } = controller;
@@ -74,116 +77,64 @@ export default function OrdersScreen({ navigation, title, controller, summary }:
       [],
     );
   }, [role, userData, seen, employees.data]);
-  const delivery = useOrderDeliveryFilters(scoped);
-  const filtered = useMemo(
-    () =>
-      delivery.orders.filter((order) =>
-        `${order.orderId} ${order.customerName} ${order.customerMobile ?? ''}`
-          .toLowerCase()
-          .includes(search.toLowerCase()),
-      ),
-    [delivery.orders, search],
-  );
+  const browse = useOrderBrowse(scoped);
+  const [filtering, setFiltering] = useState(false);
+  const [actionsFor, setActionsFor] = useState<Order | null>(null);
+  const [statusFor, setStatusFor] = useState<Id | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [saveStatus, statusResult] = useChangeOrderStatusMutation();
+  const rangeLabel = range ? periodLabel({ kind: 'range', ...range }) : null;
+  const chips = [
+    ...(merchantAccount && creator.kind !== 'all'
+      ? [
+          {
+            key: 'creator',
+            label: `منشئ الطلب: ${creatorFilterLabel(creator, userData)}`,
+            onClear: () => setCreator({ kind: 'all' }),
+          },
+        ]
+      : []),
+    ...deliveryChips(browse.delivery),
+  ];
   return (
     <ScreenContainer>
       <HeaderComponent title={title} showBack={false} />
-      {can(role, 'orders.create') && (
-        <Button
-          title="إنشاء طلب جديد"
-          onPress={() => navigation.navigate('CreateOrder')}
-          style={{ marginHorizontal: 18, marginBottom: 12 }}
-        />
-      )}
-      <TextInput
-        style={styles.search}
-        value={search}
-        onChangeText={setSearch}
-        placeholder="ابحث في الطلبات المحملة بالرقم أو العميل"
-      />
-      <AsyncState
-        loading={controller.loading}
-        error={controller.error}
-        onRetry={controller.refresh}
-      />
       <FlatList
         ListHeaderComponent={
           <>
-            <View style={styles.dates}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  range
-                    ? `الفترة ${periodLabel({ kind: 'range', ...range })}، اضغط للتغيير`
-                    : 'تحديد فترة من تاريخ إلى تاريخ'
-                }
-                onPress={() => setPickingDates(true)}
-                style={[styles.dateButton, !!range && styles.dateActive]}
-              >
-                <Icon name="calendar-range" size={19} color={range ? '#fff' : '#147D64'} />
-                <CustomText
-                  numberOfLines={1}
-                  style={{ fontSize: 13, color: range ? '#fff' : '#103E32', flexShrink: 1 }}
-                >
-                  {range ? periodLabel({ kind: 'range', ...range }) : 'كل التواريخ · من – إلى'}
-                </CustomText>
-              </Pressable>
-              {!!range && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="إلغاء فلتر التاريخ"
-                  onPress={() => controller.setRange(null)}
-                  style={styles.dateClear}
-                >
-                  <Icon name="close" size={20} color="#103E32" />
-                </Pressable>
-              )}
-            </View>
-            {merchantAccount && (
-              <View style={styles.dates}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`منشئ الطلب: ${creatorFilterLabel(creator, userData)}، اضغط للتغيير`}
-                  onPress={() => setPickingCreator(true)}
-                  style={[styles.dateButton, creator.kind !== 'all' && styles.dateActive]}
-                >
-                  <Icon
-                    name="account-search"
-                    size={19}
-                    color={creator.kind !== 'all' ? '#fff' : '#147D64'}
-                  />
-                  <CustomText
-                    numberOfLines={1}
-                    style={{
-                      fontSize: 13,
-                      color: creator.kind !== 'all' ? '#fff' : '#103E32',
-                      flexShrink: 1,
-                    }}
-                  >
-                    منشئ الطلب: {creatorFilterLabel(creator, userData)}
-                  </CustomText>
-                </Pressable>
-                {creator.kind !== 'all' && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="إلغاء فلتر منشئ الطلب"
-                    onPress={() => setCreator({ kind: 'all' })}
-                    style={styles.dateClear}
-                  >
-                    <Icon name="close" size={20} color="#103E32" />
-                  </Pressable>
-                )}
-              </View>
-            )}
-            <OrderDeliveryFilters controller={delivery} />
+            <OrderListToolbar
+              count={browse.orders.length}
+              partial={controller.hasMore}
+              search={browse.search}
+              onSearch={browse.setSearch}
+              filterCount={browse.filterCount + (merchantAccount && creator.kind !== 'all' ? 1 : 0)}
+              onFilters={() => setFiltering(true)}
+              range={{
+                label: rangeLabel,
+                onPick: () => setPickingDates(true),
+                onClear: () => controller.setRange(null),
+              }}
+              archive={browse.archive}
+              onArchive={browse.setArchive}
+              chips={chips}
+            />
             {summary}
-            <CustomText style={{ fontSize: 12, marginBottom: 12 }}>
-              النتائج والفلاتر ضمن الطلبات المحمّلة: {filtered.length} طلب
-            </CustomText>
+            {saved && (
+              <CustomText accessibilityLiveRegion="polite" style={styles.saved}>
+                تم تحديث حالة الطلب.
+              </CustomText>
+            )}
+            <AsyncState
+              loading={controller.loading}
+              error={controller.error}
+              onRetry={controller.refresh}
+            />
           </>
         }
-        data={filtered}
+        data={browse.orders}
         keyExtractor={(item) => String(item.orderId)}
         contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={controller.fetching && !!controller.orders.length}
@@ -204,23 +155,78 @@ export default function OrdersScreen({ navigation, title, controller, summary }:
         onEndReachedThreshold={0.4}
         ListEmptyComponent={
           !controller.loading && !controller.error ? (
-            <AsyncState empty="لا توجد طلبات مطابقة" />
+            <AsyncState
+              empty={browse.archive ? 'لا توجد طلبات منتهية في الأرشيف' : 'لا توجد طلبات مطابقة'}
+            />
           ) : null
         }
         renderItem={({ item }) => (
-          <View style={{ marginBottom: 16 }}>
-            <OrderCard
-              order={item}
-              mode={resolveDeliveryMode(item, delivery.areas)}
-              creator={merchantAccount ? orderCreatorLabel(item, userData) : null}
-              onPress={() => navigation.navigate('OrderDetails', { orderId: item.orderId })}
-            />
-            {can(role, 'orders.status') && (
-              <OrderActions order={item} disabled={controller.fetching} />
-            )}
-          </View>
+          <OrderListCard
+            order={item}
+            mode={browse.modeOf(item)}
+            creator={merchantAccount ? orderCreatorLabel(item, userData) : null}
+            showProfit={can(role, 'profit.read')}
+            onOpen={() => navigation.navigate('OrderDetails', { orderId: item.orderId })}
+            onMore={() => {
+              setSaved(false);
+              setActionsFor(item);
+            }}
+          />
         )}
       />
+      {actionsFor && (
+        <OrderQuickActions
+          key={String(actionsFor.orderId)}
+          order={actionsFor}
+          mode={browse.modeOf(actionsFor)}
+          archived={browse.archived(actionsFor)}
+          onClose={() => setActionsFor(null)}
+          onOpen={() => {
+            setActionsFor(null);
+            navigation.navigate('OrderDetails', { orderId: actionsFor.orderId });
+          }}
+          onEdit={() => {
+            setActionsFor(null);
+            navigation.navigate('EditOrder', { orderId: actionsFor.orderId });
+          }}
+          onUpdateStatus={() => {
+            setActionsFor(null);
+            setStatusFor(actionsFor.orderId);
+          }}
+        />
+      )}
+      {statusFor != null && (
+        <OrderStatusSheet
+          key={String(statusFor)}
+          orderId={statusFor}
+          variant={isMerchantRole(role) ? 'merchant' : 'sales'}
+          saving={statusResult.isLoading}
+          save={(args) => saveStatus(args).unwrap()}
+          onClose={() => setStatusFor(null)}
+          onSaved={() => {
+            setStatusFor(null);
+            setSaved(true);
+          }}
+        />
+      )}
+      {filtering && (
+        <OrderFiltersSheet
+          delivery={browse.delivery}
+          creator={
+            merchantAccount
+              ? {
+                  label: creatorFilterLabel(creator, userData),
+                  active: creator.kind !== 'all',
+                  onPress: () => {
+                    setFiltering(false);
+                    setPickingCreator(true);
+                  },
+                }
+              : undefined
+          }
+          onClose={() => setFiltering(false)}
+        />
+      )}
       {pickingCreator && (
         <CreatorFilterSheet
           value={creator}
@@ -250,57 +256,6 @@ export default function OrdersScreen({ navigation, title, controller, summary }:
   );
 }
 const styles = StyleSheet.create({
-  search: {
-    marginHorizontal: 16,
-    borderRadius: 12,
-    padding: 14,
-    backgroundColor: '#fff',
-    textAlign: 'right',
-    fontFamily: 'Tajawal-Regular',
-    fontSize: 15,
-    borderWidth: 1,
-    borderColor: '#DFE8E1',
-  },
-  filters: { padding: 16, gap: 8 },
-  dates: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingTop: 12 },
-  dateButton: {
-    flex: 1,
-    minHeight: 44,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#DFE8E1',
-    backgroundColor: '#fff',
-    paddingHorizontal: 12,
-  },
-  dateActive: { backgroundColor: '#147D64', borderColor: '#147D64' },
-  dateClear: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#EDF6F1',
-  },
-  creators: { flexDirection: 'row-reverse', gap: 8, paddingTop: 12 },
-  creator: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: '#DFE8E1',
-    backgroundColor: '#fff',
-    paddingHorizontal: 8,
-  },
-  creatorSelected: { backgroundColor: '#103E32', borderColor: '#103E32' },
-  pill: { padding: 10, borderRadius: 16, backgroundColor: '#fff' },
-  selected: { backgroundColor: '#DAEDE2' },
   list: { padding: 16, paddingBottom: 32 },
-  card: { padding: 20, borderRadius: 16, backgroundColor: '#fff', marginBottom: 12, gap: 8 },
-  title: { fontWeight: 'bold', color: '#147D64' },
+  saved: { color: '#147D64', fontSize: 13, marginBottom: 10, textAlign: 'right' },
 });

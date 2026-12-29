@@ -7,7 +7,6 @@ export { default as GuestViewComponent } from '@/components/shared/GuestViewComp
 export { default as HeaderComponent } from '@/components/shared/HeaderComponent/index';
 export { default as Loading } from '@/components/shared/Loading/index';
 export { default as NetworkStatusModal } from '@/components/shared/NetworkStatusModal/index';
-export { default as OrderCard } from '@/components/shared/OrderCard/index';
 export { default as OTPInput } from '@/components/shared/OTPInput/index';
 export { default as ScreenContainer } from '@/components/shared/ScreenContainer/index';
 export { default as SubscriptionModal } from '@/components/shared/SubscriptionModal/index';

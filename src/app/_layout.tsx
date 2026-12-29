@@ -1,5 +1,6 @@
 import { baseApi } from '@/api/base-api';
 import { toastConfig } from '@/components/shared/CustomToast';
+import { AppUpdateGate } from '@/components/shared/AppUpdateGate';
 import { useSession } from '@/hooks/shared/use-session';
 import '@/locales';
 import { clearScreenData } from '@/navigation/use-screen-props';
@@ -105,6 +106,7 @@ function Navigation() {
           <Stack.Screen name="(protected)" />
         </Stack.Protected>
       </Stack>
+      <AppUpdateGate />
       <Toast config={toastConfig} />
     </>
   );

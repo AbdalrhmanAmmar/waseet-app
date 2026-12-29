@@ -174,7 +174,8 @@ export function order(item: Raw): Order {
       item.secondCustomerPhone ?? item.second_customer_phone ?? item.secondPhone ?? null,
     status: item.status ?? item.orderStatus ?? '',
     orderTotalUSD: Number(item.orderTotalUSD ?? item.totalPrice ?? item.totalAmount ?? 0),
-    deliveryFee: Number(item.deliveryFee ?? item.fee ?? 0),
+    // Unknown stays unknown: the list card must not print a fee of 0 the server never sent.
+    deliveryFee: optionalPrice(item.deliveryFee ?? item.fee) ?? undefined,
     items: (item.items ?? item.orderItems ?? []).map((row: Raw) => ({
       ...row,
       orderItemId: row.orderItemId ?? row.order_item_id,
