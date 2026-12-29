@@ -128,6 +128,14 @@ async function setup(page: Page, role: Role, external = false) {
         });
       return reply(issue ?? null);
     }
+    if (path === 'orders/21/cancel-albasha') {
+      const body = request.postDataJSON();
+      writes.push({ method: 'POST', body: { cancelAlBasha: true, ...body } });
+      if (state.failSave)
+        return route.fulfill({ status: 400, json: { message: 'الباشا رفضت الإلغاء' } });
+      state.order.status = 'Cancelled';
+      return reply(state.order);
+    }
     if (path === 'orders/21/delivery-status') {
       if (state.syncStatus) Object.assign(state.order, { oliveryStatus: state.syncStatus });
       return reply({ deliveryStatus: null });
@@ -1122,4 +1130,79 @@ test('Al Basha order shows its own status and reference and offers no status cha
   await page.getByRole('button', { name: 'تحديث حالة الطلب', exact: true }).click();
   await expect(page.getByTestId('management-status-sheet').getByRole('radio')).toHaveCount(0);
   expect(api.writes).toHaveLength(0);
+});
+const alBasha = (order: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+  Reflect.deleteProperty(order, 'oliveryOrderId');
+  Object.assign(order, {
+    status: 'Confirmed',
+    deliveryType: 'AlBasha',
+    alBashaStatus: 'قيد التوصيل',
+    alBashaReference: 'BSH-55',
+    ...extra,
+  });
+};
+test('Al Basha order details show its products and history, and management cancels it', async ({
+  page,
+}) => {
+  const api = await setup(page, 'ManagementEmployee', true);
+  alBasha(api.state.order);
+  api.state.history = [
+    { fromStatus: null, toStatus: 'Processing', changedAt: '2026-09-19T10:00:00Z' },
+    {
+      fromStatus: 'Processing',
+      toStatus: 'Confirmed',
+      changedAt: '2026-09-19T11:00:00Z',
+      changedByRole: 'ManagementEmployee',
+    },
+  ];
+  await refreshDetails(page);
+  await expect(page.getByText('منتجات الطلب', { exact: true })).toBeVisible();
+  await expect(page.getByText('حقيبة أنيقة', { exact: true })).toBeVisible();
+  await expect(page.getByText('سجل العمليات', { exact: true })).toBeVisible();
+  await expect(page.getByText('قيد المعالجة ← مؤكد', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'إلغاء طلب الباشا', exact: true }).click();
+  const box = page.getByTestId('albasha-cancel');
+  await box.getByLabel('سبب إلغاء طلب الباشا').fill('العميل ألغى');
+  await box.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/albasha-cancel.png', animations: 'disabled' });
+  await box.getByRole('button', { name: 'تأكيد إلغاء الطلب', exact: true }).click();
+  await expect(page.getByText('تم إرسال إلغاء الطلب إلى الباشا.', { exact: true })).toBeVisible();
+  expect(api.writes).toEqual([
+    { method: 'POST', body: { cancelAlBasha: true, note: 'العميل ألغى' } },
+  ]);
+});
+test('Al Basha cancel: the reason is optional and a refusal shows the server message', async ({
+  page,
+}) => {
+  const api = await setup(page, 'Merchant', true);
+  alBasha(api.state.order);
+  api.state.failSave = true;
+  await refreshDetails(page);
+  await page.getByRole('button', { name: 'إلغاء طلب الباشا', exact: true }).click();
+  await page.getByRole('button', { name: 'تأكيد إلغاء الطلب', exact: true }).click();
+  await expect(page.getByTestId('albasha-cancel').getByRole('alert')).toContainText(
+    'الباشا رفضت الإلغاء',
+  );
+  expect(api.writes).toEqual([{ method: 'POST', body: { cancelAlBasha: true } }]);
+});
+test('Al Basha cancel: an employee cancels a colleague order but not the owner’s', async ({
+  page,
+}) => {
+  const api = await setup(page, 'MerchantEmployee', true);
+  alBasha(api.state.order);
+  await refreshDetails(page);
+  await expect(page.getByRole('button', { name: 'إلغاء طلب الباشا', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText('لا يمكن إلغاء طلبات صاحب الحساب؛ يمكنك إلغاء طلبات الموظفين فقط.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  alBasha(api.state.order, { createdByMerchantEmployeeId: 9 });
+  await navigate(page, `/${paths.MerchantEmployee}`);
+  await navigate(page, `/${paths.MerchantEmployee}/order?id=21`);
+  await page.getByRole('button', { name: 'إلغاء طلب الباشا', exact: true }).click();
+  await page.getByRole('button', { name: 'تأكيد إلغاء الطلب', exact: true }).click();
+  await expect(page.getByText('تم إرسال إلغاء الطلب إلى الباشا.', { exact: true })).toBeVisible();
+  expect(api.writes).toHaveLength(1);
 });

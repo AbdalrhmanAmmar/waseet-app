@@ -22,9 +22,11 @@ const ids = (list: Order[]) => list.map((order) => order.orderId);
 const merchant = { role: 'Merchant', userId: 163 };
 const employee = { role: 'MerchantEmployee', userId: 7 };
 
-test('creator filter: everyone, the owner, one employee by id or by a typed name', () => {
+test('creator filter: all, the owner, every employee, one employee by id or by a typed name', () => {
   assert.deepEqual(ids(filterByCreator(ORDERS, { kind: 'all' }, employee)), [1, 2, 3, 4, 5]);
   assert.deepEqual(ids(filterByCreator(ORDERS, { kind: 'owner' }, merchant)), [3]);
+  // Every employee's orders: everything but the owner's own.
+  assert.deepEqual(ids(filterByCreator(ORDERS, { kind: 'employees' }, merchant)), [1, 2, 4, 5]);
   assert.deepEqual(
     ids(filterByCreator(ORDERS, { kind: 'employee', id: '7', name: 'أحمد علي' }, merchant)),
     [1, 4],
@@ -47,6 +49,7 @@ test('creator filter: everyone, the owner, one employee by id or by a typed name
 test('the server gets the employee id, or the typed name; the owner has no server filter', () => {
   assert.deepEqual(creatorQueryParams({ kind: 'all' }), {});
   assert.deepEqual(creatorQueryParams({ kind: 'owner' }), {});
+  assert.deepEqual(creatorQueryParams({ kind: 'employees' }), {});
   assert.deepEqual(creatorQueryParams({ kind: 'employee', id: '7', name: 'أحمد' }), {
     CreatedByMerchantEmployeeId: '7',
   });
@@ -84,6 +87,8 @@ test('picker names come from the employee list and the orders seen; the viewer i
     creatorFilterLabel({ kind: 'employee', id: '7', name: 'أحمد علي' }, employee),
     'طلباتي',
   );
-  assert.equal(creatorFilterLabel({ kind: 'owner' }, merchant), 'طلباتي (صاحب الحساب)');
+  assert.equal(creatorFilterLabel({ kind: 'all' }, merchant), 'كل الطلبات');
+  assert.equal(creatorFilterLabel({ kind: 'owner' }, merchant), 'طلباتي');
+  assert.equal(creatorFilterLabel({ kind: 'employees' }, merchant), 'كل الموظفين');
   assert.equal(creatorFilterLabel({ kind: 'owner' }, employee), 'صاحب الحساب');
 });

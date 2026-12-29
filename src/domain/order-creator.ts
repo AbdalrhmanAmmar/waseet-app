@@ -8,9 +8,15 @@ const present = (value: unknown) =>
 const same = (a: unknown, b: unknown) => present(a) && present(b) && String(a) === String(b);
 const fold = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
-/** all; the account owner's own orders; or one employee, by id when known, else by name. */
+/**
+ * all orders; the account owner's own; every employee's (not the owner's); or one employee, by id
+ * when known, else by name.
+ */
 export type CreatorFilter =
-  { kind: 'all' } | { kind: 'owner' } | { kind: 'employee'; id: string | null; name: string };
+  | { kind: 'all' }
+  | { kind: 'owner' }
+  | { kind: 'employees' }
+  | { kind: 'employee'; id: string | null; name: string };
 export const ALL_CREATORS: CreatorFilter = { kind: 'all' };
 export type CreatorChoice = { id: string; name: string };
 
@@ -24,6 +30,7 @@ export const createdByOwner = (order: Order) =>
 export function matchesCreator(order: Order, filter: CreatorFilter) {
   if (filter.kind === 'all') return true;
   if (filter.kind === 'owner') return createdByOwner(order);
+  if (filter.kind === 'employees') return !createdByOwner(order);
   if (filter.id) return same(order.createdByMerchantEmployeeId, filter.id);
   const name = fold(filter.name);
   return !!name && fold(order.createdByMerchantEmployeeName ?? '').includes(name);
@@ -32,7 +39,8 @@ export function matchesCreator(order: Order, filter: CreatorFilter) {
 /**
  * The server filters an employee's orders (CreatedByMerchantEmployeeId or MerchantEmployeeName);
  * the same match runs on the loaded pages too, so an older server that ignores the parameter
- * still shows only matching orders. The owner's own orders have no server filter.
+ * still shows only matching orders. The owner's own orders, and "every employee", have no server
+ * filter: they narrow the loaded pages.
  */
 export function filterByCreator(orders: Order[], filter: CreatorFilter, viewer: Viewer) {
   if (filter.kind === 'all' || !isMerchantAccount(viewer?.role)) return orders;
@@ -76,9 +84,9 @@ export function creatorChoices(choices: CreatorChoice[], viewer: Viewer, search 
 }
 
 export function creatorFilterLabel(filter: CreatorFilter, viewer: Viewer) {
-  if (filter.kind === 'all') return 'كل الموظفين';
-  if (filter.kind === 'owner')
-    return viewer?.role === 'Merchant' ? 'طلباتي (صاحب الحساب)' : 'صاحب الحساب';
+  if (filter.kind === 'all') return 'كل الطلبات';
+  if (filter.kind === 'owner') return viewer?.role === 'Merchant' ? 'طلباتي' : 'صاحب الحساب';
+  if (filter.kind === 'employees') return 'كل الموظفين';
   if (viewer?.role === 'MerchantEmployee' && same(filter.id, viewer.userId)) return 'طلباتي';
   return filter.name;
 }

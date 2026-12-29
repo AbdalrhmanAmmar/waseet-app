@@ -13,7 +13,14 @@ import { OrderStatusSummary } from './OrderStatusSummary';
 import { mutationError } from '@/domain/order-workflow';
 import type { Order } from '@/types/models';
 import { carrierReference, isAlBashaOrder } from '@/domain/order-carrier';
-export function ExternalOrderPanel({ order }: { order: Order }) {
+import { AlBashaCancel } from './AlBashaCancel';
+export function ExternalOrderPanel({
+  order,
+  disabled = false,
+}: {
+  order: Order;
+  disabled?: boolean;
+}) {
   const { userData } = useSession(),
     actor = actorFromUser(userData);
   const { navigation } = useScreenProps();
@@ -50,7 +57,7 @@ export function ExternalOrderPanel({ order }: { order: Order }) {
         <Text style={ui.title}>متابعة الشحنة · {alBasha ? 'الباشا' : 'زحل'}</Text>
         <Text style={ui.caption}>
           {alBasha
-            ? 'شركة الباشا تدير هذه الشحنة؛ حالتها للعرض فقط ولا تتغير من التطبيق.'
+            ? 'شركة الباشا تدير هذه الشحنة؛ حالتها تتحدث منها، ويمكن طلب إلغائها من هنا.'
             : 'مراحل الشحنة تتحدث من شركة التوصيل تلقائيًا.'}
         </Text>
         <OrderStatusSummary order={order} mode="external" showMode={false} showShipment={false} />
@@ -67,6 +74,7 @@ export function ExternalOrderPanel({ order }: { order: Order }) {
             onPress={() => void verify()}
           />
         )}
+        {alBasha && <AlBashaCancel key={String(order.orderId)} order={order} disabled={disabled} />}
         {updated && (
           <Text style={ui.caption}>
             آخر تحديث ناجح:{' '}

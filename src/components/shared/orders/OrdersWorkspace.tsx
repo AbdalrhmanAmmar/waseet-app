@@ -1,5 +1,5 @@
 import { externalClosedFor, externalTerminal } from '@/domain/external-order-policy';
-import { actorFromUser, internalTerminal } from '@/domain/internal-order-policy';
+import { actorFromUser, internalClosedFor, internalTerminal } from '@/domain/internal-order-policy';
 import { OrderDeliveryFilters } from './OrderDeliveryFilters';
 import { useOrderDeliveryFilters } from '@/hooks/shared/use-order-delivery-filters';
 import { resolveDeliveryMode } from '@/domain/order-delivery-list';
@@ -234,7 +234,7 @@ export function OrdersWorkspace({
             mode={resolveDeliveryMode(item, delivery.areas)}
             terminal={
               resolveDeliveryMode(item, delivery.areas) === 'internal'
-                ? internalTerminal(item.status, item.orderType)
+                ? internalClosedFor(item, actorFromUser(userData), 'internal')
                 : resolveDeliveryMode(item, delivery.areas) === 'external'
                   ? externalClosedFor(item, actorFromUser(userData))
                   : isOrderTerminal(item.status, statuses.data)

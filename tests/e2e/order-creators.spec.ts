@@ -90,11 +90,17 @@ const visible = async (page: Page) => {
   return ids;
 };
 
-const pickCreator = async (page: Page, current: string, option: string) => {
+// The sheet has two steps: all / mine / (the owner's) / "طلبات الموظفين", which opens every
+// employee or one by name. `employees` says the option lives on the second step.
+const pickCreator = async (page: Page, current: string, option: string, employees = false) => {
   await page
     .getByRole('button', { name: `منشئ الطلب: ${current}، اضغط للتغيير`, exact: true })
     .click();
   const sheet = page.getByTestId('creator-filter-sheet');
+  const back = sheet.getByRole('button', { name: 'رجوع لاختيارات منشئ الطلب', exact: true });
+  if (employees && !(await back.count()))
+    await sheet.getByRole('button', { name: /^طلبات الموظفين/ }).click();
+  if (!employees && (await back.count())) await back.click();
   await sheet.getByRole('radio', { name: option, exact: true }).click();
   await expect(sheet).toHaveCount(0);
 };
@@ -121,22 +127,26 @@ test('merchant employee filters orders by any employee name and sees who created
   // An employee cannot read the owner's employee list: names come from the orders.
   expect(api.calls.some((path) => path.startsWith('User/employees'))).toBe(false);
 
-  await pickCreator(page, 'كل الموظفين', 'سارة');
+  await pickCreator(page, 'كل الطلبات', 'سارة', true);
   await expect.poll(async () => visible(page)).toEqual([202]);
   expect(lastOrdersCall(api.calls).get('CreatedByMerchantEmployeeId')).toBe('9');
   await page.screenshot({ path: 'test-results/orders-creator-filter.png', animations: 'disabled' });
 
   // Colleagues' names stay in the picker while one of them is selected.
-  await pickCreator(page, 'سارة', 'أنا (أحمد)');
+  await pickCreator(page, 'سارة', 'أنا (أحمد)', true);
   await expect.poll(async () => visible(page)).toEqual([201]);
-  await pickCreator(page, 'طلباتي', 'صاحب الحساب');
+  await pickCreator(page, 'طلباتي', 'طلبات صاحب الحساب');
   await expect.poll(async () => visible(page)).toEqual([203]);
+  // Every employee: everything but the owner's own orders.
+  await pickCreator(page, 'صاحب الحساب', 'كل الموظفين', true);
+  await expect.poll(async () => visible(page)).toEqual([201, 202]);
+  await pickCreator(page, 'كل الموظفين', 'طلباتي');
+  await expect.poll(async () => visible(page)).toEqual([201]);
 
   // A typed name goes to the server as MerchantEmployeeName.
-  await page
-    .getByRole('button', { name: 'منشئ الطلب: صاحب الحساب، اضغط للتغيير', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'منشئ الطلب: طلباتي، اضغط للتغيير', exact: true }).click();
   const sheet = page.getByTestId('creator-filter-sheet');
+  await sheet.getByRole('button', { name: 'طلبات الموظفين', exact: true }).click();
   await sheet.getByLabel('ابحث باسم الموظف').fill('سار');
   await page.screenshot({ path: 'test-results/orders-creator-sheet.png', animations: 'disabled' });
   await sheet.getByRole('radio', { name: 'كل موظف اسمه يحتوي «سار»', exact: true }).click();
@@ -147,18 +157,39 @@ test('merchant employee filters orders by any employee name and sees who created
   await expect.poll(async () => visible(page)).toEqual([201, 202, 203]);
 });
 
-test('merchant picks any employee from the employee list, or their own orders', async ({
+test('merchant picks all orders, their own, every employee, or one employee from the list', async ({
   page,
 }) => {
   await setup(page, 'Merchant');
   await expect(page.getByTestId('order-creator-203')).toHaveText('أنشأه: أنت (صاحب الحساب)');
   await expect(page.getByTestId('order-creator-201')).toHaveText('أنشأه: أحمد');
-  await pickCreator(page, 'كل الموظفين', 'أحمد');
+  // First step: all orders, mine, or the employees' orders (which opens the employee list).
+  await page
+    .getByRole('button', { name: 'منشئ الطلب: كل الطلبات، اضغط للتغيير', exact: true })
+    .click();
+  const sheet = page.getByTestId('creator-filter-sheet');
+  await expect(sheet.getByRole('radio')).toHaveCount(2);
+  await expect(sheet.getByRole('radio', { name: 'كل الطلبات', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('radio', { name: 'طلباتي', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'طلبات الموظفين', exact: true })).toBeVisible();
+  await expect(sheet.getByText('كل الموظفين', { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/orders-creator-main.png', animations: 'disabled' });
+  await sheet.getByRole('button', { name: 'طلبات الموظفين', exact: true }).click();
+  await expect(sheet.getByRole('radio', { name: 'كل الموظفين', exact: true })).toBeVisible();
+  await page.screenshot({
+    path: 'test-results/orders-creator-employees.png',
+    animations: 'disabled',
+  });
+  await sheet.getByRole('radio', { name: 'أحمد', exact: true }).click();
   await expect.poll(async () => visible(page)).toEqual([201]);
-  await pickCreator(page, 'أحمد', 'ليلى');
+  await pickCreator(page, 'أحمد', 'ليلى', true);
   await expect(page.getByText('لا توجد طلبات مطابقة')).toBeVisible();
-  await pickCreator(page, 'ليلى', 'طلباتي (صاحب الحساب)');
+  await pickCreator(page, 'ليلى', 'كل الموظفين', true);
+  await expect.poll(async () => visible(page)).toEqual([201, 202]);
+  await pickCreator(page, 'كل الموظفين', 'طلباتي');
   await expect.poll(async () => visible(page)).toEqual([203]);
+  await pickCreator(page, 'طلباتي', 'كل الطلبات');
+  await expect.poll(async () => visible(page)).toEqual([201, 202, 203]);
 });
 
 test('orders list filters by a from–to date range on the server', async ({ page }) => {

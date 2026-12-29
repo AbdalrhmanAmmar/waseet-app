@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   internalTargets,
   internalTerminal,
+  internalClosedFor,
   canEditInternal,
   internalRequiresNote,
   internalActionFor,
@@ -80,15 +81,22 @@ test('all internal normal transition permissions match the four-role matrix', ()
     ])
       assert.deepEqual(internalTargets({ ...order, status }, { role, userId: 7 }, 'internal'), []);
 });
-test('return lifecycle: no normal delivery; only management cancels, before the goods arrive', () => {
+test('return lifecycle: no normal delivery; only management cancels, at any stage', () => {
   const states = {
     Processing: ['Confirmed'],
     Confirmed: ['returned_in_progress'],
     returned_in_progress: ['returned_delivered'],
     returned_delivered: ['completed_returned'],
+    completed_returned: [],
     Cancelled: [],
   };
-  const cancellable = ['Processing', 'Confirmed', 'returned_in_progress'];
+  const cancellable = [
+    'Processing',
+    'Confirmed',
+    'returned_in_progress',
+    'returned_delivered',
+    'completed_returned',
+  ];
   for (const [status, forward] of Object.entries(states))
     for (const role of roles) {
       const returning = { ...order, orderType: 'Return', status };
@@ -100,9 +108,10 @@ test('return lifecycle: no normal delivery; only management cancels, before the 
             : [];
       assert.deepEqual(internalTargets(returning, { role, userId: 7 }, 'internal'), expected);
       assert.deepEqual(internalTargets(returning, { role, userId: 99 }, 'internal'), expected);
+      // A finalized return can only be cancelled, and only by management.
       assert.deepEqual(
         internalTargets({ ...returning, isReturnFinalized: true }, { role, userId: 7 }, 'internal'),
-        [],
+        role === 'ManagementEmployee' && cancellable.includes(status) ? ['Cancelled'] : [],
       );
     }
 });
@@ -363,11 +372,29 @@ test('a cancelled return is final, needs no reason and says nothing is restocked
   assert.match(CANCEL_RETURN_COPY.effect, /لا يتغير المخزون ولا الأرصدة/);
   assert.equal(internalActionFor('Confirmed', 'Cancelled', 'Normal')?.label, 'إلغاء الطلب');
   assert.equal(internalRequiresNote('returned_in_progress', 'Cancelled'), false);
+  // After the goods arrive, and even once completed, the copy says what was or was not settled.
+  assert.match(
+    internalActionFor('returned_delivered', 'Cancelled', 'Return')!.effect,
+    /التسوية لم تتم/,
+  );
+  assert.equal(
+    internalActionFor('completed_returned', 'Cancelled', 'Return')?.label,
+    'إلغاء المرتجع المكتمل',
+  );
+  // A completed return stays open to management (to cancel it) and closed to everyone else.
+  const completedReturn = { ...order, orderType: 'Return', status: 'completed_returned' };
+  assert.equal(internalClosedFor(completedReturn, management, 'internal'), false);
+  assert.equal(
+    internalClosedFor(completedReturn, { role: 'DeliveryAgent', userId: 7 }, 'internal'),
+    true,
+  );
+  assert.equal(internalClosedFor(cancelledReturn, management, 'internal'), true);
 
   // The guarded change re-reads the return and posts the cancellation (note optional).
   for (const [status, allowed] of [
     ['returned_in_progress', true],
-    ['returned_delivered', false],
+    ['returned_delivered', true],
+    ['completed_returned', true],
   ] as const) {
     let current: Record<string, unknown> = {
       ...order,

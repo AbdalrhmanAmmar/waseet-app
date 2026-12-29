@@ -12,6 +12,7 @@ import { resolveDeliveryMode } from '@/domain/order-delivery-list';
 import { useSession } from '@/hooks/shared/use-session';
 import {
   actorFromUser,
+  internalClosedFor,
   internalTargets,
   internalTerminal,
   internalRequiresNote,
@@ -79,7 +80,7 @@ export function OrderStatusSheet({
   const terminal =
     order &&
     (mode === 'internal'
-      ? internalTerminal(order.status, order.orderType)
+      ? internalClosedFor(order, actorFromUser(userData), mode)
       : externalClosedFor(order, actorFromUser(userData)));
   const options = !terminal
     ? mode === 'internal' && order

@@ -5,7 +5,7 @@ import { InternalReturnPanel } from '@/components/shared/orders/InternalReturnPa
 import { externalClosedFor } from '@/domain/external-order-policy';
 import { orderCreatorLabel } from '@/domain/order-creator';
 import { ExternalOrderPanel } from '@/components/shared/orders/ExternalOrderPanel';
-import { actorFromUser, internalTerminal } from '@/domain/internal-order-policy';
+import { actorFromUser, internalClosedFor } from '@/domain/internal-order-policy';
 import { useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -73,7 +73,7 @@ function DetailsContent({
     [copied, setCopied] = useState(false);
   const terminal =
     mode.mode === 'internal'
-      ? internalTerminal(order.status, order.orderType)
+      ? internalClosedFor(order, actorFromUser(userData), mode.mode)
       : externalClosedFor(order, actorFromUser(userData));
   const editDecision = orderEditDecision(order, actorFromUser(userData), mode.mode);
   const canEdit =
@@ -295,7 +295,7 @@ function DetailsContent({
         </Card>
       )}
       {mode.mode === 'external' ? (
-        <ExternalOrderPanel order={order} />
+        <ExternalOrderPanel order={order} disabled={stale || refreshing} />
       ) : (
         <Card>
           <Text style={ui.title}>حالة التوصيل</Text>

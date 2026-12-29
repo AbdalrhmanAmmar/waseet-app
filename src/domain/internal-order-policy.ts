@@ -25,17 +25,18 @@ const normal: Record<string, string[]> = {
   // Customer took it after all, or management cancels it; both refund a deducted delivery fee.
   refusedondelivery: ['Delivered', 'Cancelled', 'Completed_return'],
 };
-// Like the dashboard: management may cancel a return until its goods arrive. Nothing is restocked
-// or settled before completed_returned, and a cancelled return is final (no reopening).
+// Management may cancel an internal return at any stage, even once it is completed. Nothing is
+// restocked or settled before completed_returned, and a cancelled return is final (no reopening).
 const returns: Record<string, string[]> = {
   processing: ['Confirmed', 'Cancelled'],
   confirmed: ['returned_in_progress', 'Cancelled'],
   returnedinprogress: ['returned_delivered', 'Cancelled'],
-  returneddelivered: ['completed_returned'],
+  returneddelivered: ['completed_returned', 'Cancelled'],
+  completedreturned: ['Cancelled'],
 };
 export const isReturnOrder = (order: Pick<Order, 'orderType'> | null | undefined) =>
   normalizeStatus(order?.orderType) === 'return';
-/** A return cancelled before its goods arrived: final, with no stock or balance change. */
+/** A cancelled return: final, never reopened or completed. */
 export const returnCancelled = (order: Pick<Order, 'orderType' | 'status'>) =>
   isReturnOrder(order) && normalizeStatus(order.status) === 'cancelled';
 export function internalContextValid(order: Order, mode: DeliveryMode) {
@@ -91,6 +92,7 @@ export function internalTargets(
   return targets.filter((target) => {
     const to = normalizeStatus(target);
     if (returning) {
+      if (to === 'cancelled') return management;
       if (order.isReturnFinalized === true) return false;
       return management || (delivery && ['returnedinprogress', 'returneddelivered'].includes(to));
     }
@@ -107,6 +109,15 @@ export function internalTargets(
     );
   });
 }
+/** Final for this actor: a terminal status with nothing left they may do (a completed return can
+ * still be cancelled by management). */
+export const internalClosedFor = (
+  order: Order,
+  actor: OrderActor | null | undefined,
+  mode: DeliveryMode,
+) =>
+  internalTerminal(order.status, order.orderType) &&
+  internalTargets(order, actor, mode).length === 0;
 export const actorFromUser = (user: User | null): OrderActor | null =>
   user
     ? {
@@ -230,6 +241,19 @@ export const CANCEL_RETURN_COPY = {
     'سيُلغى المرتجع نهائيًا. لا يتغير المخزون ولا الأرصدة لأن التسوية لم تتم بعد، ولا يمكن استكمال هذا المرتجع بعد إلغائه.',
   icon: 'close-circle-outline' as const,
 };
+// The goods arrived but nothing is settled yet.
+const CANCEL_DELIVERED_RETURN_COPY = {
+  ...CANCEL_RETURN_COPY,
+  effect:
+    'وصلت أصناف المرتجع لكن التسوية لم تتم بعد؛ لن تُعاد الكميات للمخزون ولن تُسوّى الأرصدة، ولا يمكن استكمال هذا المرتجع بعد إلغائه.',
+};
+// Already restocked and settled: say so plainly instead of promising a reversal.
+const CANCEL_COMPLETED_RETURN_COPY = {
+  ...CANCEL_RETURN_COPY,
+  label: 'إلغاء المرتجع المكتمل',
+  effect:
+    'هذا المرتجع مكتمل وتمت إعادة كمياته وتسويته. سيُسجّل ملغيًا نهائيًا؛ راجع المخزون والأرصدة بعد الإلغاء.',
+};
 /** Cancelled → Processing: management brings a cancelled order back to life. */
 export const reopensOrder = (from: string, to: string) =>
   normalizeStatus(from) === 'cancelled' && normalizeStatus(to) === 'processing';
@@ -239,7 +263,12 @@ export function internalActionFor(
   orderType?: unknown,
 ): InternalActionCopy | undefined {
   const target = normalizeStatus(to);
-  if (normalizeStatus(orderType) === 'return' && target === 'cancelled') return CANCEL_RETURN_COPY;
+  if (normalizeStatus(orderType) === 'return' && target === 'cancelled')
+    return normalizeStatus(from) === 'completedreturned'
+      ? CANCEL_COMPLETED_RETURN_COPY
+      : normalizeStatus(from) === 'returneddelivered'
+        ? CANCEL_DELIVERED_RETURN_COPY
+        : CANCEL_RETURN_COPY;
   if (reopensOrder(from, to)) return REOPEN_COPY;
   return (
     (normalizeStatus(from) === 'refusedondelivery' ? fromRefused[target] : undefined) ??

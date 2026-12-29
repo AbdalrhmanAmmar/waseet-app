@@ -80,7 +80,7 @@ export function InternalReturnPanel({
   if (returning && mode === 'internal') {
     const current = stages.findIndex(([value]) => value === normalizeStatus(order.status));
     const original = Number(order.originalOrderId);
-    // Cancelled before its goods arrived: no journey to follow and nothing to settle.
+    // A cancelled return is final: no journey left to follow.
     const cancelled = returnCancelled(order);
     return (
       <>
@@ -105,7 +105,7 @@ export function InternalReturnPanel({
             >
               <Icon name="close-circle-outline" color={p.danger} size={22} />
               <Text style={[ui.caption, { flex: 1, color: p.danger }]}>
-                أُلغي هذا المرتجع قبل التسوية؛ لم يتغير المخزون أو الأرصدة، ولا يمكن استكماله.
+                أُلغي هذا المرتجع ولا يمكن استكماله.
               </Text>
             </View>
           )}

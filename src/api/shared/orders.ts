@@ -88,6 +88,15 @@ export const ordersApi = baseApi.injectEndpoints({
         ),
       invalidatesTags: ['Orders', 'Products'],
     }),
+    // Al Basha runs its own shipments; this asks the server to cancel one there (optional note).
+    cancelAlBashaOrder: build.mutation<unknown, { orderId: Id; note?: string }>({
+      query: ({ orderId, note }) => ({
+        url: `orders/${encodeURIComponent(orderId)}/cancel-albasha`,
+        method: 'POST',
+        data: note?.trim() ? { note: note.trim() } : {},
+      }),
+      invalidatesTags: ['Orders', 'Products', 'Profile'],
+    }),
     createOrder: build.mutation<{ orderId?: Id }, OrderInput>({
       query: ({ secondCustomerPhone, ...data }) => ({
         url: 'orders',
@@ -114,4 +123,5 @@ export const {
   useCreateOrderMutation,
   useChangeOrderStatusMutation,
   useUpdateOrderMutation,
+  useCancelAlBashaOrderMutation,
 } = ordersApi;
