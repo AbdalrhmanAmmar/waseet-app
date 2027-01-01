@@ -24,13 +24,24 @@ type Registration = { token: string; platform: string; deviceId: string; appVers
 export const pushSupported = () =>
   Platform.OS !== 'web' && Constants.executionEnvironment !== 'storeClient';
 
-async function deviceId() {
+async function loadDeviceId() {
   const saved = await AsyncStorage.getItem(DEVICE_KEY);
   if (saved) return saved;
   // A stable per-install id so the backend can replace this device's token, not add another.
   const created = `${Platform.OS}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   await AsyncStorage.setItem(DEVICE_KEY, created);
   return created;
+}
+// One read per app run: two registrations at once (sign-in and a token refresh, or a remount)
+// used to create two different ids on a fresh install, so the server kept two rows for one device
+// and sent every push twice.
+let deviceIdOnce: Promise<string> | null = null;
+function deviceId() {
+  deviceIdOnce ??= loadDeviceId().catch((error: unknown) => {
+    deviceIdOnce = null;
+    throw error;
+  });
+  return deviceIdOnce;
 }
 
 export function registrationBody(token: string, id: string): Registration {
@@ -42,10 +53,22 @@ export function registrationBody(token: string, id: string): Registration {
   };
 }
 
+// Android reports the token it just handed out as a "new token" too, so the same registration
+// arrives twice at sign-in; it is sent once per session. Signing out clears it.
+let sent: { key: string; request: Promise<void> } | null = null;
 async function send(token: string) {
   const body = registrationBody(token, await deviceId());
-  await client.post(REGISTER_PATH, body);
-  await AsyncStorage.setItem(REGISTRATION_KEY, JSON.stringify(body));
+  const key = JSON.stringify(body);
+  if (sent?.key === key) return sent.request;
+  const request = (async () => {
+    await client.post(REGISTER_PATH, body);
+    await AsyncStorage.setItem(REGISTRATION_KEY, key);
+  })();
+  sent = { key, request };
+  request.catch(() => {
+    if (sent?.request === request) sent = null;
+  });
+  return request;
 }
 
 /**
@@ -76,6 +99,7 @@ export async function registerDevice(): Promise<
  * cleared by then, so the previous bearer token is passed in explicitly.
  */
 export async function unregisterDevice(bearer: string | null | undefined) {
+  sent = null;
   if (!pushSupported()) return;
   const saved = await AsyncStorage.getItem(REGISTRATION_KEY);
   if (!saved) return;
