@@ -9,21 +9,25 @@ import { updateDecision, type Platform as AppPlatform } from '@/domain/app-versi
 import { palette as p, typography as t } from '@/theme/tokens';
 
 const platform = Platform.OS as AppPlatform;
+const installed = Constants.expoConfig?.version ?? '';
 
 /**
  * Asks for an update: blocking below the minimum version the server allows, dismissible when a
  * newer version is published. Checked at launch and whenever the app returns to the foreground.
  */
 export function AppUpdateGate() {
-  const policy = useAppVersionPolicyQuery(platform, {
-    skip: platform === 'web',
-    refetchOnFocus: true,
-    refetchOnReconnect: true,
-  });
+  const policy = useAppVersionPolicyQuery(
+    { platform, version: installed },
+    {
+      skip: platform === 'web' || !installed,
+      refetchOnFocus: true,
+      refetchOnReconnect: true,
+    },
+  );
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [error, setError] = useState('');
   const decision = policy.currentData
-    ? updateDecision(Constants.expoConfig?.version, policy.currentData, platform)
+    ? updateDecision(installed, policy.currentData, platform)
     : ({ kind: 'none' } as const);
   if (decision.kind === 'none' || (decision.kind === 'available' && dismissed === decision.target))
     return null;
@@ -44,10 +48,12 @@ export function AppUpdateGate() {
             {required ? 'يتوفر تحديث مطلوب' : 'يتوفر تحديث جديد'}
           </Text>
           <Text style={s.body}>
-            {required
-              ? 'هذه النسخة من الوسيط الذكي لم تعد مدعومة. حدّث التطبيق للمتابعة؛ بياناتك وطلباتك محفوظة.'
-              : 'نسخة أحدث من الوسيط الذكي متاحة الآن، فيها تحسينات وإصلاحات.'}
+            {decision.message ??
+              (required
+                ? 'هذه النسخة من الوسيط الذكي لم تعد مدعومة. حدّث التطبيق للمتابعة؛ بياناتك وطلباتك محفوظة.'
+                : 'نسخة أحدث من الوسيط الذكي متاحة الآن، فيها تحسينات وإصلاحات.')}
           </Text>
+          {required && !!decision.message && <Text style={s.note}>بياناتك وطلباتك محفوظة.</Text>}
           <Button
             title={`التحديث من ${store}`}
             icon="download"
@@ -67,8 +73,10 @@ export function AppUpdateGate() {
             </Text>
           )}
           <Text style={s.version}>
-            النسخة الحالية {`\u200E${decision.current}`} · {required ? 'المطلوبة' : 'الأحدث'}{' '}
-            {`\u200E${decision.target}`}
+            النسخة الحالية {`\u200E${decision.current}`}
+            {decision.target
+              ? ` · ${required ? 'المطلوبة' : 'الأحدث'} \u200E${decision.target}`
+              : ''}
           </Text>
         </View>
       </View>
@@ -96,6 +104,7 @@ const s = StyleSheet.create({
   logo: { width: 72, height: 72, alignSelf: 'center' },
   title: { fontFamily: t.bold, fontSize: 20, lineHeight: 30, color: p.deep, textAlign: 'center' },
   body: { fontSize: 15, lineHeight: 25, color: p.muted, textAlign: 'center' },
+  note: { fontSize: 13, lineHeight: 22, color: p.muted, textAlign: 'center' },
   error: { color: p.danger, fontSize: 13, textAlign: 'center' },
   version: { fontSize: 12, color: p.muted, textAlign: 'center' },
 });

@@ -1,17 +1,29 @@
-// "Force users to update": the server names, per platform, the oldest app version still allowed
-// (minimumVersion) and the newest one published (latestVersion). Below the minimum the app shows a
-// blocking update screen; below the latest, a reminder that can be dismissed. When the server
-// says nothing (no endpoint yet, offline, malformed reply) the app keeps working: it fails open.
+// "Force users to update": GET app-version/check?platform=ios|android&version=1.0.2 answers
+// { updateRequired, platform, minVersion, storeUrl, messageAr, messageEn }. When the server says
+// an update is required the app shows a blocking update screen with the server's Arabic message.
+// When the server says nothing (offline, error, malformed reply) the app keeps working: it fails
+// open. An older shape with latestVersion still gives a dismissible "update available" reminder.
 
 export type Platform = 'ios' | 'android' | 'web';
 export type VersionPolicy = {
   minimumVersion: string | null;
   latestVersion: string | null;
   storeUrl: string | null;
+  /** The server's own verdict (updateRequired); null when the reply does not say. */
+  required?: boolean | null;
+  /** The server's Arabic message for the update screen (messageAr). */
+  message?: string | null;
 };
 export type UpdateDecision =
   | { kind: 'none' }
-  | { kind: 'required' | 'available'; current: string; target: string; storeUrl: string };
+  | {
+      kind: 'required' | 'available';
+      current: string;
+      /** The version to reach; null when the server required an update without naming one. */
+      target: string | null;
+      storeUrl: string;
+      message: string | null;
+    };
 
 /** The store pages of this app (App Store id from eas.json, Android package from app.json). */
 export const STORE_URLS: Record<Exclude<Platform, 'web'>, string> = {
@@ -58,7 +70,11 @@ export function readVersionPolicy(body: unknown, platform: Platform): VersionPol
   const entry = (root && record(pick(root, platform))) ?? root;
   if (!entry) return { minimumVersion: null, latestVersion: null, storeUrl: null };
   const url = pick(entry, 'storeUrl', 'store_url', 'url');
+  const required = pick(entry, 'updateRequired', 'update_required', 'forceUpdate', 'required');
+  const message = pick(entry, 'messageAr', 'message_ar', 'message');
   return {
+    required: typeof required === 'boolean' ? required : null,
+    message: typeof message === 'string' && message.trim() ? message.trim() : null,
     minimumVersion: clean(
       pick(entry, 'minimumVersion', 'minimum_version', 'minVersion', 'minimum'),
     ),
@@ -75,17 +91,30 @@ export function updateDecision(
   const current = clean(installed);
   if (!current || platform === 'web') return { kind: 'none' };
   const storeUrl = policy.storeUrl ?? STORE_URLS[platform];
-  if (policy.minimumVersion && compareVersions(current, policy.minimumVersion) < 0)
+  const message = policy.message ?? null;
+  const belowMinimum =
+    !!policy.minimumVersion && compareVersions(current, policy.minimumVersion) < 0;
+  // The server's verdict wins, except when the version it names is already installed: then the
+  // reply contradicts itself and nobody is locked out (fail open).
+  const required =
+    policy.required === true
+      ? !policy.minimumVersion || belowMinimum
+      : policy.required === false
+        ? false
+        : belowMinimum;
+  if (required)
     return {
       kind: 'required',
       current,
       target:
-        policy.latestVersion && compareVersions(policy.latestVersion, policy.minimumVersion) > 0
+        policy.latestVersion &&
+        (!policy.minimumVersion || compareVersions(policy.latestVersion, policy.minimumVersion) > 0)
           ? policy.latestVersion
           : policy.minimumVersion,
       storeUrl,
+      message,
     };
   if (policy.latestVersion && compareVersions(current, policy.latestVersion) < 0)
-    return { kind: 'available', current, target: policy.latestVersion, storeUrl };
+    return { kind: 'available', current, target: policy.latestVersion, storeUrl, message: null };
   return { kind: 'none' };
 }
