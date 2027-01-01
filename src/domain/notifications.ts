@@ -196,7 +196,13 @@ export function pushPayload(response: {
   notification?: { request?: { content?: { data?: unknown }; trigger?: unknown } };
 }): Record<string, unknown> {
   const request = response.notification?.request;
-  const trigger = request?.trigger as { payload?: unknown } | null | undefined;
+  // iPhone puts the push's custom keys in trigger.payload; Android (FCM) in trigger.remoteMessage.data.
+  const trigger = request?.trigger as
+    { payload?: unknown; remoteMessage?: { data?: unknown } | null } | null | undefined;
   const object = (value: unknown): Record<string, unknown> => (isRow(value) ? value : {});
-  return { ...object(trigger?.payload), ...object(request?.content?.data) };
+  return {
+    ...object(trigger?.payload),
+    ...object(trigger?.remoteMessage?.data),
+    ...object(request?.content?.data),
+  };
 }

@@ -126,6 +126,16 @@ test('a tapped push yields its custom fields from content data or the raw iOS pa
     notification: { request: { content: { data: { orderId: 88 } }, trigger: null } },
   });
   assert.equal(notificationOrderId(android), 88);
+  // FCM on Android, tapped while the app was closed: the data payload is on the remote message.
+  const androidClosed = pushPayload({
+    notification: {
+      request: {
+        content: { data: {} },
+        trigger: { type: 'push', remoteMessage: { data: { entityType: 'Order', entityId: '91' } } },
+      },
+    },
+  });
+  assert.equal(notificationOrderId(androidClosed), 91);
   assert.deepEqual(pushPayload({}), {});
 });
 

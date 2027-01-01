@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "840406504662",
+    "project_id": "waseet-f567c",
+    "storage_bucket": "waseet-f567c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:840406504662:android:4ede2168a110a5f22da577",
+        "android_client_info": {
+          "package_name": "app.waseet.com"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyColb8FALxxKt8RmsLwmNXlFxxvM2is200"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

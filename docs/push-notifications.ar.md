@@ -26,8 +26,13 @@
 
 ### Android
 
-- Firebase مستبعد من ربط أندرويد (`expo.autolinking.android.exclude` في package.json) إلى أن يتوفر `google-services.json`، حتى لا ينكسر بناء أندرويد.
-- عند وصول الملف: ضعه في المشروع، عرّف `GOOGLE_SERVICES_JSON` (أو `android.googleServicesFile`)، واحذف الاستبعاد من package.json. التوكن على أندرويد يأتي من expo-notifications وهو توكن FCM مباشرة.
+- `google-services.json` في جذر المشروع (مشروع Firebase نفسه `waseet-f567c`، الحزمة `app.waseet.com`)، أو عبر متغير EAS `GOOGLE_SERVICES_JSON`. يقرؤه `app.config.ts` كـ `android.googleServicesFile`، وبناء Expo يضيف إضافة Google Services لـ Gradle تلقائيًا.
+- التوكن يأتي من expo-notifications (`getDevicePushTokenAsync`) وهو توكن FCM مباشرة، ويُسجَّل بنفس `register-device` بـ `platform = android`.
+- مكتبات `@react-native-firebase` مستبعدة من أندرويد عمدًا (`expo.autolinking.android.exclude` في package.json): وجود خدمتي FCM معًا يجعل إحداهما تخطف الرسائل، فتتعطل بانرات الإشعار والتطبيق مفتوح. expo-notifications وحده يكفي على أندرويد.
+- القناة الافتراضية `orders` («الطلبات»، أهمية عالية): أي إشعار لا يحدد قناة يصل عليها بدل «Miscellaneous». التطبيق ينشئها قبل طلب الإذن.
+- أيقونة شريط الحالة من `assets/images/android-icon-monochrome.png` بلون `#147D64`.
+- الضغط على إشعار والتطبيق مغلق: بيانات الإشعار تُقرأ من `trigger.remoteMessage.data` (في `pushPayload`).
+- لو كان مفتاح API في Firebase مقيّدًا ببصمة SHA-1، يجب أن تكون بصمة مفتاح توقيع التطبيق، وإلا لا يصل توكن.
 
 ## قيود التجربة
 
@@ -37,6 +42,6 @@
 
 ## خطوات البناء والتجربة
 
-1. `eas build --platform ios --profile preview` (أو production).
-2. تثبيت النسخة على iPhone، تسجيل الدخول، الموافقة على الإشعارات.
+1. `eas build --platform ios --profile preview` أو `eas build --platform android --profile preview` (APK للتجربة).
+2. تثبيت النسخة على iPhone أو موبايل أندرويد، تسجيل الدخول، الموافقة على الإشعارات.
 3. من لوحة الإدارة غيّر حالة طلب يخص الحساب، والتطبيق مغلق: يجب أن يصل الإشعار.

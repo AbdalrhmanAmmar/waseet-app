@@ -3,10 +3,11 @@ const { withPlugins } = require('expo/config-plugins');
 
 // Firebase Cloud Messaging through @react-native-firebase.
 //
-// The library's own config plugin configures both platforms at once and fails the Android
-// prebuild when `android.googleServicesFile` is missing. This wrapper applies its iOS half
-// always and its Android half only once a google-services.json is configured, so adding
-// Firebase for iPhone cannot break Android builds that have no Firebase file yet.
+// The library's own config plugin configures both platforms at once. This wrapper applies its
+// iOS half only: on iPhone the FCM token comes from the Firebase SDK. Android gets its FCM token
+// from expo-notifications, and the Firebase libraries stay out of the Android build
+// (`expo.autolinking.android.exclude` in package.json), so two FCM services never compete for
+// the same messages. Expo's own `android.googleServicesFile` handling registers the app.
 const firebasePlugin = (platform) =>
   require(
     path.join(
@@ -25,14 +26,6 @@ module.exports = function withFirebaseMessaging(config) {
       ios.withIosGoogleServicesFile,
       // CocoaPods resolution works with static frameworks and does not need Xcode 26 (SPM does).
       [ios.withIosDisableSPM, { ios: { disableSPM: true } }],
-    );
-  }
-  if (config.android?.googleServicesFile) {
-    const android = firebasePlugin('android');
-    plugins.push(
-      android.withBuildscriptDependency,
-      android.withApplyGoogleServicesPlugin,
-      android.withCopyAndroidGoogleServices,
     );
   }
   return withPlugins(config, plugins);
